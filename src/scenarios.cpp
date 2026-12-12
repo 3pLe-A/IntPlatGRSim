@@ -66,8 +66,9 @@ Scenario zoom_whirl() {
   const double e = 0.6, iota = 20.0 * kPi / 180.0;
   const double ps = kerr::separatrix(M, a, e, iota);
   const double p = ps + 0.01;
-  kerr::Constants c{};
-  if (!kerr::pei_is_stable(M, a, p, e, iota, &c)) throw std::runtime_error("zoom-whirl orbit not found");
+  const auto cz = kerr::constants_continued(M, a, p, e, iota);
+  if (!cz) throw std::runtime_error("zoom-whirl orbit not found");
+  const kerr::Constants c = *cz;
   const double ra = p / (1 - e);
   s.input.add(need(state_from_constants(m, c.E, c.L, c.Q, 1, ra, kPi / 2, 0, -1, +1), "zoom-whirl"),
               fmt("Zoom-whirl, p = %.3f M (separatrix %.3f M), e = 0.6", p, ps), 1);
@@ -83,7 +84,7 @@ Scenario zoom_whirl() {
   s.cfg.t_max = 1500;
   s.cfg.dt_sample = 0.375;
   s.cfg.max_samples = 4002;
-  s.cfg.r_escape = 400;
+  s.cfg.r_escape = 250;
   s.cfg.rtol = 1e-11;
   s.cfg.atol = 1e-13;
   return s;

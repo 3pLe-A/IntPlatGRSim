@@ -148,6 +148,22 @@ inline double separatrix(double M, double a, double e, double iota) {
   return hi;
 }
 
+// Constants for (p, e, iota) reached by continuation from p = 20 M, which keeps
+// Newton on the stable branch close to the separatrix.
+inline std::optional<Constants> constants_continued(double M, double a, double p, double e, double iota) {
+  Constants c{};
+  double q = 20 * M;
+  if (!pei_is_stable(M, a, q, e, iota, &c)) return std::nullopt;
+  while (q - 0.05 * M > p) {
+    q -= 0.05 * M;
+    Constants n{};
+    if (!pei_is_stable(M, a, q, e, iota, &n, &c)) return std::nullopt;
+    c = n;
+  }
+  auto r = constants_from_pei(M, a, p, e, iota, &c);
+  return r;
+}
+
 // ISCO located numerically as the radius where R''(r) changes sign along the
 // circular-orbit family -- an independent check of the BPT formula.
 inline double isco_numeric(double M, double a, bool prograde) {
