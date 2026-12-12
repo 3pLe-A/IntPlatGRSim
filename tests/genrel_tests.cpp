@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Validation tests; each is a ctest case: genrel_tests <name>.
+#include <Kokkos_Core.hpp>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <map>
+#include <string>
+
+#include "genrel/batch.hpp"
+#include "genrel/initial_data.hpp"
+#include "genrel/io.hpp"
+#include "genrel/kerr.hpp"
+#include "genrel/metrics.hpp"
+#include "../src/scenarios.hpp"
+
+using namespace genrel;
+constexpr double kPi = 3.14159265358979323846;
+
+static int g_fail = 0;
+#define CHECK_CLOSE(val, ref, tol, what)                                                                  \
+  do {                                                                                                    \
+    const double v_ = (val), r_ = (ref), e_ = std::abs(v_ - r_);                                         \
+    const bool ok_ = e_ <= (tol);                                                                         \
+    std::printf("  [%s] %-44s value %.15g  ref %.15g  |diff| %.3e  (tol %.1e)\n", ok_ ? " ok " : "FAIL", \
+                what, v_, r_, e_, (double)(tol));                                                         \
+    if (!ok_) ++g_fail;                                                                                   \
+  } while (0)
+#define CHECK_TRUE(cond, what)                                    \
+  do {                                                            \
+    const bool ok_ = (cond);                                      \
+    std::printf("  [%s] %s\n", ok_ ? " ok " : "FAIL", what);      \
+    if (!ok_) ++g_fail;                                           \
+  } while (0)
+
+// Host-side integration with a per-step callback.
+template <class Metric, class F>
+void step_loop(const Metric& m, State& y, double t_end, double rtol, F&& on_step) {
+  double k1[8], y1[8], k7[8];
+  geodesic_rhs(m, y.data(), k1);
+  double h = 0.01;
+  while (y[0] < t_end) {
+    const double err = dopri5_step(m, y.data(), k1, h, y1, k7, rtol, rtol * 1e-2);
+    if (!(err <= 1.0)) { h *= std::max(0.2, 0.9 * std::pow(err, -0.2)); continue; }
+    on_step(y.data(), k1, y1, k7, h);
+    for (int i = 0; i < 8; ++i) { y[i] = y1[i]; k1[i] = k7[i]; }
+    h *= std::min(5.0, std::max(0.2, err > 0 ? 0.9 * std::pow(err, -0.2) : 5.0));
+    h = std::min(h, 1.0);
+  }
+}
+
+// ---------------------------------------------------------------------------
+void test_metric_identity() {
+  // g_{mu a} g^{a nu} = delta and autodiff derivative vs central differences.
+  const Kerr m{1.0, 0.9};
+  const double pts[3][4] = {{0, 3.1, -1.2, 0.7}, {0, -0.4, 1.9, -1.1}, {0, 10, 20, -5}};
+  double worst = 0, worst_d = 0;
+  for (auto& x : pts) {
+    double g[4][4], gi[4][4];
+    m.lower(x, g);
+    m.inverse(x, gi);
+    for (int a = 0; a < 4; ++a)
+      for (int b = 0; b < 4; ++b) {
+        double s = 0;
+        for (int c = 0; c < 4; ++c) s += g[a][c] * gi[c][b];
+        worst = std::max(worst, std::abs(s - (a == b)));
+      }
+    using D = Dual<double, 4>;
+    D xd[4];
+    for (int i = 0; i < 4; ++i) xd[i] = D::variable(x[i], i);
+    D gd[4][4];
+    m.inverse(xd, gd);
+    for (int al = 1; al < 4; ++al) {
+      double xp[4], xm[4], gp[4][4], gm[4][4];
+      for (int i = 0; i < 4; ++i) xp[i] = xm[i] = x[i];
+      const double h = 1e-5;
+      xp[al] += h;
+      xm[al] -= h;
+      m.inverse(xp, gp);
+      m.inverse(xm, gm);
+      for (int a = 0; a < 4; ++a)
+        for (int b = 0; b < 4; ++b) worst_d = std::max(worst_d, std::abs((gp[a][b] - gm[a][b]) / (2 * h) - gd[a][b].d[al]));
+    }
+  }
+  CHECK_CLOSE(worst, 0.0, 1e-13, "max |g g^-1 - 1| (Kerr a=0.9)");
+  CHECK_CLOSE(worst_d, 0.0, 1e-8, "autodiff vs finite differences");
+}
+
+void test_schwarzschild_isco() {
+  CHECK_CLOSE(kerr::isco(1, 0, true), 6.0, 1e-12, "BPT formula, a = 0");
+  CHECK_CLOSE(kerr::isco_numeric(1, 0, true), 6.0, 1e-6, "R''(r) = 0 along circular orbits");
+  CHECK_CLOSE(kerr::separatrix(1, 0, 0.0, 0.0), 6.0, 1e-6, "separatrix p_s(e=0)");
+  CHECK_CLOSE(kerr::separatrix(1, 0, 0.5, 0.0), 7.0, 1e-6, "separatrix p_s = 6 + 2e (e=0.5)");
+  // Dynamics: a circular orbit at r = 6.5 M stays circular over 2000 M.
+  const Schwarzschild m{1.0};
+  double E, L;
+  kerr::circular_EL(1, 0, 6.5, true, E, L);
+  State y = *state_from_constants(m, E, L, 0, 1, 6.5, kPi / 2, 0, +1, +1);
+  double dr = 0;
+  step_loop(m, y, 2000, 1e-12, [&](const double*, const double*, const double* y1, const double*, double) {
+    dr = std::max(dr, std::abs(m.radius(y1) - 6.5));
+  });
+  CHECK_CLOSE(dr, 0.0, 1e-6, "circular orbit r = 6.5 M, max |r - r0|");
+}
+
+void test_kerr_isco() {
+  for (double a : {0.5, 0.9, 0.99})
+    for (bool pro : {true, false}) {
+      char what[96];
+      std::snprintf(what, sizeof what, "ISCO a = %.2f %s (numeric vs BPT)", a, pro ? "prograde" : "retrograde");
+      CHECK_CLOSE(kerr::isco_numeric(1, a, pro), kerr::isco(1, a, pro), 1e-6, what);
+    }
+  CHECK_CLOSE(kerr::isco(1, 1.0, true), 1.0, 1e-9, "extremal prograde ISCO = M");
+  CHECK_CLOSE(kerr::isco(1, 1.0, false), 9.0, 1e-9, "extremal retrograde ISCO = 9M");
+  CHECK_CLOSE(kerr::separatrix(1, 0.9, 0.0, 0.0), kerr::isco(1, 0.9, true), 1e-6, "separatrix(e=0) = ISCO, a=0.9");
+}
+
+template <class Metric>
+double photon_orbit_drift(const Metric& m, double r, double b, double t_end) {
+  State y = *state_from_constants(m, 1.0, b, 0, 0, r, kPi / 2, 0, +1, +1);
+  double dr = 0;
+  step_loop(m, y, t_end, 1e-13, [&](const double*, const double*, const double* y1, const double*, double) {
+    dr = std::max(dr, std::abs(m.radius(y1) - r));
+  });
+  return dr;
+}
+
+void test_photon_sphere() {
+  CHECK_CLOSE(kerr::photon_orbit(1, 0, true), 3.0, 1e-12, "Schwarzschild photon sphere formula");
+  CHECK_CLOSE(photon_orbit_drift(Schwarzschild{1.0}, 3.0, std::sqrt(27.0), 50), 0.0, 1e-6,
+              "null circular orbit at r = 3M stays for 50 M");
+  CHECK_CLOSE(photon_orbit_drift(Schwarzschild{1.0}, 3.05, std::sqrt(27.0), 50) > 1e-3 ? 1.0 : 0.0, 1.0, 0,
+              "control: r = 3.05M with b = sqrt(27) M leaves");
+  const Kerr k{1.0, 0.9};
+  for (bool pro : {true, false}) {
+    const double r = kerr::photon_orbit(1, 0.9, pro), b = kerr::photon_orbit_impact(1, 0.9, pro);
+    CHECK_CLOSE(photon_orbit_drift(k, r, b, 40), 0.0, 1e-6,
+                pro ? "Kerr a=0.9 prograde photon orbit stays 40 M" : "Kerr a=0.9 retrograde photon orbit stays 40 M");
+  }
+}
+
+void test_perihelion() {
+  const Schwarzschild m{1.0};
+  const double p = 20, e = 0.3;
+  auto c = kerr::constants_from_pei(1, 0, p, e, 0);
+  State y = *state_from_constants(m, c->E, c->L, 0, 1, p / (1 - e), kPi / 2, 0, -1, +1);
+  // Periapsis: d(r^2)/dlambda = 2 x.xdot changes sign from - to +.
+  auto g = [&](const double* s) {
+    double d[8];
+    geodesic_rhs(m, s, d);
+    return s[1] * d[1] + s[2] * d[2] + s[3] * d[3];
+  };
+  double phi = std::atan2(y[2], y[1]);  // unwrapped azimuth
+  std::vector<double> peri;
+  step_loop(m, y, 3000, 1e-13, [&](const double* y0, const double* k1, const double* y1, const double*, double h) {
+    const double ph1 = std::atan2(y1[2], y1[1]);
+    double dph = ph1 - std::atan2(y0[2], y0[1]);
+    dph -= 2 * kPi * std::round(dph / (2 * kPi));
+    if (g(y0) < 0 && g(y1) >= 0 && peri.size() < 2) {
+      double lo = 0, hi = h, ym[8], km[8];
+      for (int it = 0; it < 80; ++it) {
+        const double mid = 0.5 * (lo + hi);
+        dopri5_step(m, y0, k1, mid, ym, km, 1, 1);
+        (g(ym) < 0 ? lo : hi) = mid;
+      }
+      dopri5_step(m, y0, k1, 0.5 * (lo + hi), ym, km, 1, 1);
+      double dpe = std::atan2(ym[2], ym[1]) - std::atan2(y0[2], y0[1]);
+      dpe -= 2 * kPi * std::round(dpe / (2 * kPi));
+      peri.push_back(phi + dpe);
+    }
+    phi += dph;
+  });
+  CHECK_TRUE(peri.size() == 2, "two periapsis passages found");
+  if (peri.size() < 2) return;
+  const double q = p - 6 + 2 * e;
+  const double exact = 4 * std::sqrt(p / q) * std::comp_ellint_1(std::sqrt(4 * e / q));
+  CHECK_CLOSE(peri[1] - peri[0], exact, 1e-8 * exact, "azimuth per radial period, p=20 e=0.3");
+  std::printf("  periapsis advance per orbit: %.10f rad (exact %.10f rad)\n", peri[1] - peri[0] - 2 * kPi,
+              exact - 2 * kPi);
+}
+
+void test_conservation() {
+  const Kerr m{1.0, 0.9};
+  auto c = kerr::constants_from_pei(1, 0.9, 8.0, 0.4, 45 * kPi / 180);
+  CHECK_TRUE(c.has_value(), "inclined eccentric orbit p=8 e=0.4 i=45deg exists");
+  if (!c) return;
+  BatchInput in;
+  in.add(*state_from_constants(m, c->E, c->L, c->Q, 1, 8.0, kPi / 2, 0, +1, +1), "inclined", 1);
+  IntegratorConfig cfg;
+  cfg.t_max = 1e4;
+  cfg.dt_sample = 1.0;
+  cfg.max_samples = 10002;
+  cfg.rtol = 1e-12;
+  cfg.atol = 1e-14;
+  auto tr = run_batch<Kokkos::DefaultExecutionSpace>(m, in, cfg);
+  const auto& s = tr[0].samples;
+  const Invariants I0 = invariants(m, s.front().data());
+  CHECK_CLOSE(I0.E, c->E, 1e-12, "initial E matches constants");
+  CHECK_CLOSE(I0.Lz, c->L, 1e-11, "initial L_z matches constants");
+  CHECK_CLOSE(I0.Q, c->Q, 1e-9, "initial Carter Q matches constants");
+  CHECK_CLOSE(I0.H, -0.5, 1e-12, "initial mass shell H = -1/2");
+  double dH = 0, dE = 0, dL = 0, dQ = 0;
+  for (auto& y : s) {
+    const Invariants I = invariants(m, y.data());
+    dH = std::max(dH, std::abs(I.H - I0.H));
+    dE = std::max(dE, std::abs(I.E - I0.E));
+    dL = std::max(dL, std::abs(I.Lz - I0.Lz) / std::abs(I0.Lz));
+    dQ = std::max(dQ, std::abs(I.Q - I0.Q) / I0.Q);
+  }
+  std::printf("  integrated to t = %.0f M (%zu samples, %ld steps)\n", s.back()[0], s.size(), tr[0].steps);
+  CHECK_TRUE(s.back()[0] >= 1e4 - 1e-6, "reached t = 10^4 M");
+  CHECK_CLOSE(dH, 0, 1e-9, "max |dH| over 10^4 M");
+  CHECK_CLOSE(dE, 0, 1e-13, "max |dE| over 10^4 M");
+  CHECK_CLOSE(dL, 0, 1e-8, "max |dL_z|/L_z over 10^4 M");
+  CHECK_CLOSE(dQ, 0, 1e-8, "max |dQ|/Q over 10^4 M");
+}
+
+void test_cpu_gpu() {
+  Scenario s = make_scenario("scattering");
+  s.cfg.t_max = 150;
+  const Kerr m{s.metric.M, s.metric.a};
+  double tg = 0, tc = 0;
+  auto gpu = run_batch<Kokkos::DefaultExecutionSpace>(m, s.input, s.cfg, &tg);
+  auto cpu = run_batch<Kokkos::DefaultHostExecutionSpace>(m, s.input, s.cfg, &tc);
+  std::printf("  %s %.3f s, %s %.3f s\n", Kokkos::DefaultExecutionSpace::name(), tg,
+              Kokkos::DefaultHostExecutionSpace::name(), tc);
+  bool same_status = gpu.size() == cpu.size();
+  double worst = 0;
+  for (size_t i = 0; i < gpu.size() && same_status; ++i) {
+    same_status = same_status && gpu[i].status == cpu[i].status;
+    const size_t n = std::min(gpu[i].samples.size(), cpu[i].samples.size());
+    for (size_t k = 0; k < n; ++k)
+      for (int c = 0; c < 8; ++c)
+        worst = std::max(worst, std::abs(gpu[i].samples[k][c] - cpu[i].samples[k][c]) /
+                                    std::max(1.0, std::abs(cpu[i].samples[k][c])));
+  }
+  CHECK_TRUE(same_status, "same termination status for every trajectory");
+  CHECK_CLOSE(worst, 0.0, 1e-7, "max relative state difference GPU vs CPU");
+}
+
+void test_hdf5_roundtrip() {
+  Scenario s = make_scenario("photons");
+  s.cfg.t_max = 20;
+  const Kerr m{s.metric.M, s.metric.a};
+  TrajectoryFile f{s.name, s.title, s.metric, run_batch<Kokkos::DefaultExecutionSpace>(m, s.input, s.cfg)};
+  write_trajectories("roundtrip.h5", f);
+  TrajectoryFile g = read_trajectories("roundtrip.h5");
+  bool ok = g.trajectories.size() == f.trajectories.size() && g.metric.a == f.metric.a && g.title == f.title;
+  for (size_t i = 0; ok && i < g.trajectories.size(); ++i) {
+    ok = ok && g.trajectories[i].label == f.trajectories[i].label &&
+         g.trajectories[i].samples == f.trajectories[i].samples && g.trajectories[i].status == f.trajectories[i].status;
+  }
+  CHECK_TRUE(ok, "HDF5 write/read round trip is exact");
+}
+
+int main(int argc, char** argv) {
+  Kokkos::ScopeGuard guard(argc, argv);
+  std::map<std::string, std::function<void()>> tests = {
+      {"metric_identity", test_metric_identity}, {"schwarzschild_isco", test_schwarzschild_isco},
+      {"kerr_isco", test_kerr_isco},             {"photon_sphere", test_photon_sphere},
+      {"perihelion", test_perihelion},           {"conservation", test_conservation},
+      {"cpu_gpu", test_cpu_gpu},                 {"hdf5_roundtrip", test_hdf5_roundtrip}};
+  for (int i = 1; i < argc; ++i) {
+    if (argv[i][0] == '-') continue;  // Kokkos options
+    auto it = tests.find(argv[i]);
+    if (it == tests.end()) {
+      std::printf("unknown test %s\n", argv[i]);
+      return 2;
+    }
+    std::printf("== %s\n", argv[i]);
+    it->second();
+  }
+  std::printf(g_fail ? "%d check(s) FAILED\n" : "all checks passed\n", g_fail);
+  return g_fail ? 1 : 0;
+}
