@@ -74,7 +74,8 @@ void write_matrix(hid_t g, const char* name, const std::vector<double>& data, hs
 
 }  // namespace
 
-void write_trajectories(const std::string& path, const TrajectoryFile& f) {
+void write_trajectories(const std::string& path, const TrajectoryFile& f,
+                        const std::function<Invariants(const double*)>& inv_fn) {
   hid_t file = H5Fcreate(path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
   if (file < 0) throw std::runtime_error("cannot create " + path);
   attr_str(file, "format", "genrel-trajectories");
@@ -98,7 +99,7 @@ void write_trajectories(const std::string& path, const TrajectoryFile& f) {
     H5Gclose(mg);
   }
   hid_t root = H5Gcreate2(file, "trajectories", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
-  with_metric(f.metric, [&](const auto& m) {
+  auto body = [&](auto&& invf) {
     for (size_t i = 0; i < f.trajectories.size(); ++i) {
       const Trajectory& t = f.trajectories[i];
       char name[16];
@@ -114,7 +115,7 @@ void write_trajectories(const std::string& path, const TrajectoryFile& f) {
       std::vector<double> st(n * 8), inv(n * 4);
       for (hsize_t k = 0; k < n; ++k) {
         for (int c = 0; c < 8; ++c) st[k * 8 + c] = t.samples[k][c];
-        const Invariants I = invariants(m, t.samples[k].data());
+        const Invariants I = invf(t.samples[k].data());
         inv[k * 4 + 0] = I.H;
         inv[k * 4 + 1] = I.E;
         inv[k * 4 + 2] = I.Lz;
@@ -125,7 +126,10 @@ void write_trajectories(const std::string& path, const TrajectoryFile& f) {
       H5Gclose(g);
     }
     return 0;
-  });
+  };
+  if (inv_fn) body(inv_fn);
+  else
+    with_metric(f.metric, [&](const auto& m) { return body([&](const double* y) { return invariants(m, y); }); });
   H5Gclose(root);
   H5Fclose(file);
 }

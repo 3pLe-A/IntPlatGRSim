@@ -9,6 +9,7 @@
 //     state       [n, 8]   t, x, y, z, p_t, p_x, p_y, p_z  (uniform in t)
 //     invariants  [n, 4]   H, E, L_z, Q  (Carter constant; meaningful for Kerr)
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -23,7 +24,10 @@ struct TrajectoryFile {
   std::vector<Trajectory> trajectories;
 };
 
-void write_trajectories(const std::string& path, const TrajectoryFile& f);
+// `inv` computes the invariants written next to each state; when empty, the
+// metric named in f.metric is used.
+void write_trajectories(const std::string& path, const TrajectoryFile& f,
+                        const std::function<Invariants(const double*)>& inv = {});
 TrajectoryFile read_trajectories(const std::string& path);
 
 }  // namespace genrel

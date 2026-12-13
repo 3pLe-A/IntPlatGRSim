@@ -115,6 +115,13 @@ KOKKOS_INLINE_FUNCTION double gpow(double x, double p) { return Kokkos::pow(x, p
 template <class T, int N>
 KOKKOS_INLINE_FUNCTION Dual<T, N> gpow(const Dual<T, N>& x, T p) { return pow(x, p); }
 
+KOKKOS_INLINE_FUNCTION double gexp(double x) { return Kokkos::exp(x); }
+template <class T, int N>
+KOKKOS_INLINE_FUNCTION Dual<T, N> gexp(const Dual<T, N>& x) { return exp(x); }
+KOKKOS_INLINE_FUNCTION double glog(double x) { return Kokkos::log(x); }
+template <class T, int N>
+KOKKOS_INLINE_FUNCTION Dual<T, N> glog(const Dual<T, N>& x) { return log(x); }
+
 KOKKOS_INLINE_FUNCTION double value(double x) { return x; }
 template <class T, int N>
 KOKKOS_INLINE_FUNCTION T value(const Dual<T, N>& x) { return x.v; }

@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// nanobind module genrel._core: a thin Python layer over the C++/Kokkos engine.
+// All loops (integration, rendering, I/O) run in C++; Python only assembles
+// inputs and receives NumPy arrays.
+#include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
+#include <nanobind/stl/optional.h>
+#include <nanobind/stl/string.h>
+#include <nanobind/stl/vector.h>
+
+#include <Kokkos_Core.hpp>
+
+#include "genrel/batch.hpp"
+#include "genrel/cosmology.hpp"
+#include "genrel/dispatch.hpp"
+#include "genrel/initial_data.hpp"
+#include "genrel/io.hpp"
+#include "genrel/kerr.hpp"
+#include "genrel/render.hpp"
+
+namespace nb = nanobind;
+using namespace nb::literals;
+using namespace genrel;
+
+namespace {
+
+using Array2 = nb::ndarray<nb::numpy, double, nb::ndim<2>>;
+
+Array2 to_numpy(const std::vector<State>& s) {
+  auto* buf = new double[s.size() * kStateSize];
+  for (size_t k = 0; k < s.size(); ++k)
+    for (int c = 0; c < kStateSize; ++c) buf[k * kStateSize + c] = s[k][c];
+  nb::capsule owner(buf, [](void* p) noexcept { delete[] static_cast<double*>(p); });
+  return Array2(buf, {s.size(), size_t(kStateSize)}, owner);
+}
+
+std::vector<Trajectory> integrate(const MetricSpec& spec, const std::vector<std::vector<double>>& y0,
+                                  const std::vector<std::string>& labels, const std::vector<double>& mu2,
+                                  const IntegratorConfig& cfg, const std::string& device, double* seconds) {
+  BatchInput in;
+  for (size_t i = 0; i < y0.size(); ++i) {
+    if (y0[i].size() != kStateSize) throw std::invalid_argument("each state needs 8 components");
+    State s;
+    std::copy(y0[i].begin(), y0[i].end(), s.begin());
+    in.add(s, i < labels.size() ? labels[i] : std::to_string(i), i < mu2.size() ? mu2[i] : 1.0);
+  }
+  nb::gil_scoped_release release;
+  return with_metric(spec, [&](const auto& m) {
+    return device == "cpu" ? run_batch<Kokkos::DefaultHostExecutionSpace>(m, in, cfg, seconds)
+                           : run_batch<Kokkos::DefaultExecutionSpace>(m, in, cfg, seconds);
+  });
+}
+
+std::vector<double> as_vec(const std::optional<State>& s) {
+  if (!s) throw std::invalid_argument("no real initial data for these parameters");
+  return {s->begin(), s->end()};
+}
+
+}  // namespace
+
+NB_MODULE(_core, m) {
+  m.doc() = "genrel C++/Kokkos engine (geodesics, cosmology, HDF5, movies)";
+
+  m.def("initialize", []() {
+    if (!Kokkos::is_initialized()) Kokkos::initialize();
+  });
+  m.def("finalize", []() {
+    if (Kokkos::is_initialized() && !Kokkos::is_finalized()) Kokkos::finalize();
+  });
+  m.def("device_name", []() { return std::string(Kokkos::DefaultExecutionSpace::name()); });
+
+  nb::class_<cosmo::Params>(m, "CosmoParams")
+      .def(nb::init<>())
+      .def_rw("H0", &cosmo::Params::H0)
+      .def_rw("Om", &cosmo::Params::Om)
+      .def_rw("Or", &cosmo::Params::Or)
+      .def_rw("Ok", &cosmo::Params::Ok)
+      .def_rw("w0", &cosmo::Params::w0)
+      .def_rw("wa", &cosmo::Params::wa)
+      .def_prop_ro("Ode", &cosmo::Params::Ode)
+      .def_prop_ro("k", &cosmo::Params::k);
+
+  nb::class_<cosmo::Background>(m, "Background",
+                                "Friedmann background. Lengths and times in Mpc (c = 1); see MPC_TO_GYR.")
+      .def(nb::init<const cosmo::Params&>(), "params"_a = cosmo::Params{})
+      .def("E", &cosmo::Background::E)
+      .def("H", &cosmo::Background::H)
+      .def("t_of_a", &cosmo::Background::t_of_a)
+      .def("a_of_t", &cosmo::Background::a_of_t)
+      .def("eta_of_a", &cosmo::Background::eta_of_a)
+      .def("age", &cosmo::Background::age)
+      .def("age_Gyr", &cosmo::Background::age_Gyr)
+      .def("lookback", &cosmo::Background::lookback)
+      .def("comoving_distance", &cosmo::Background::comoving_distance)
+      .def("transverse_comoving_distance", &cosmo::Background::transverse_comoving_distance)
+      .def("luminosity_distance", &cosmo::Background::luminosity_distance)
+      .def("angular_diameter_distance", &cosmo::Background::angular_diameter_distance)
+      .def("hubble_radius", &cosmo::Background::hubble_radius)
+      .def("particle_horizon", &cosmo::Background::particle_horizon)
+      .def("event_horizon", &cosmo::Background::event_horizon)
+      .def("addot_over_a", &cosmo::Background::addot_over_a);
+  m.attr("MPC_TO_GYR") = cosmo::kMpcToGyr;
+
+  nb::class_<MetricSpec>(m, "MetricSpec")
+      .def(nb::init<>())
+      .def("__init__",
+           [](MetricSpec* s, const std::string& name, double M, double a) {
+             new (s) MetricSpec();
+             s->name = name;
+             s->M = M;
+             s->a = a;
+           },
+           "name"_a, "M"_a = 1.0, "a"_a = 0.0)
+      .def_rw("name", &MetricSpec::name)
+      .def_rw("M", &MetricSpec::M)
+      .def_rw("a", &MetricSpec::a)
+      .def_rw("Lambda", &MetricSpec::Lambda)
+      .def_rw("R", &MetricSpec::R)
+      .def_prop_rw(
+          "kasner", [](const MetricSpec& s) { return std::vector<double>{s.kasner[0], s.kasner[1], s.kasner[2]}; },
+          [](MetricSpec& s, const std::vector<double>& p) {
+            for (int i = 0; i < 3; ++i) s.kasner[i] = p.at(i);
+          })
+      .def_rw("cosmo", &MetricSpec::cosmo)
+      .def_rw("t_min", &MetricSpec::t_min)
+      .def_rw("t_max", &MetricSpec::t_max);
+
+  nb::class_<IntegratorConfig>(m, "IntegratorConfig")
+      .def(nb::init<>())
+      .def_rw("rtol", &IntegratorConfig::rtol)
+      .def_rw("atol", &IntegratorConfig::atol)
+      .def_rw("h0", &IntegratorConfig::h0)
+      .def_rw("hmin", &IntegratorConfig::hmin)
+      .def_rw("hmax", &IntegratorConfig::hmax)
+      .def_rw("t_max", &IntegratorConfig::t_max)
+      .def_rw("lambda_max", &IntegratorConfig::lambda_max)
+      .def_rw("r_escape", &IntegratorConfig::r_escape)
+      .def_rw("horizon_factor", &IntegratorConfig::horizon_factor)
+      .def_rw("max_steps", &IntegratorConfig::max_steps)
+      .def_rw("dt_sample", &IntegratorConfig::dt_sample)
+      .def_rw("max_samples", &IntegratorConfig::max_samples);
+
+  nb::class_<Trajectory>(m, "Trajectory")
+      .def_ro("label", &Trajectory::label)
+      .def_ro("mu2", &Trajectory::mu2)
+      .def_prop_ro("status", [](const Trajectory& t) { return std::string(status_name(t.status)); })
+      .def_ro("steps", &Trajectory::steps)
+      .def_ro("rejected", &Trajectory::rejected)
+      .def_ro("equatorial_crossings", &Trajectory::equatorial_crossings)
+      .def_prop_ro("states", [](const Trajectory& t) { return to_numpy(t.samples); }, nb::rv_policy::move,
+                   "(n, 8) array: t, x, y, z, p_t, p_x, p_y, p_z");
+
+  m.def(
+      "integrate",
+      [](const MetricSpec& spec, const std::vector<std::vector<double>>& y0, const IntegratorConfig& cfg,
+         const std::vector<std::string>& labels, const std::vector<double>& mu2, const std::string& device) {
+        double sec = 0;
+        auto tr = integrate(spec, y0, labels, mu2, cfg, device, &sec);
+        return nb::make_tuple(tr, sec);
+      },
+      "spec"_a, "states"_a, "config"_a, "labels"_a = std::vector<std::string>{}, "mu2"_a = std::vector<double>{},
+      "device"_a = "gpu", "Integrate geodesics in parallel; returns (trajectories, kernel_seconds).");
+
+  m.def(
+      "state_from_constants",
+      [](const MetricSpec& spec, double E, double L, double Q, double mu2, double r, double theta, double psi,
+         int sign_r, int sign_theta, double t0) {
+        if (spec.name != "kerr" && spec.name != "schwarzschild")
+          throw std::invalid_argument("state_from_constants needs a Kerr or Schwarzschild spec");
+        return as_vec(spec.name == "kerr"
+                          ? state_from_constants(Kerr{spec.M, spec.a}, E, L, Q, mu2, r, theta, psi, sign_r, sign_theta, t0)
+                          : state_from_constants(Schwarzschild{spec.M}, E, L, Q, mu2, r, theta, psi, sign_r, sign_theta, t0));
+      },
+      "spec"_a, "E"_a, "L"_a, "Q"_a, "mu2"_a, "r"_a, "theta"_a, "psi"_a = 0.0, "sign_r"_a = 1, "sign_theta"_a = 1,
+      "t0"_a = 0.0);
+  m.def(
+      "state_from_velocity",
+      [](const MetricSpec& spec, const std::vector<double>& x, const std::vector<double>& v, double mu2, double t0) {
+        const double xx[3] = {x.at(0), x.at(1), x.at(2)}, vv[3] = {v.at(0), v.at(1), v.at(2)};
+        return with_metric(spec, [&](const auto& m) { return as_vec(state_from_velocity(m, xx, vv, mu2, t0)); });
+      },
+      "spec"_a, "x"_a, "v"_a, "mu2"_a = 1.0, "t0"_a = 0.0);
+  m.def(
+      "invariants",
+      [](const MetricSpec& spec, const std::vector<double>& y) {
+        State s{};
+        std::copy(y.begin(), y.begin() + kStateSize, s.begin());
+        const Invariants I = with_metric(spec, [&](const auto& m) { return invariants(m, s.data()); });
+        return std::vector<double>{I.H, I.E, I.Lz, I.Q};
+      },
+      "spec"_a, "state"_a, "Returns [H, E, L_z, Q].");
+
+  nb::module_ k = m.def_submodule("kerr", "Analytic Kerr results (Boyer-Lindquist)");
+  k.def("horizon_plus", &kerr::horizon_plus);
+  k.def("isco", &kerr::isco, "M"_a, "a"_a, "prograde"_a = true);
+  k.def("isco_numeric", &kerr::isco_numeric, "M"_a, "a"_a, "prograde"_a = true);
+  k.def("photon_orbit", &kerr::photon_orbit, "M"_a, "a"_a, "prograde"_a = true);
+  k.def("separatrix", &kerr::separatrix, "M"_a, "a"_a, "e"_a, "iota"_a);
+  k.def("constants_from_pei", [](double M, double a, double p, double e, double iota) {
+    auto c = kerr::constants_continued(M, a, p, e, iota);
+    if (!c) throw std::invalid_argument("no stable bound orbit for these elements");
+    return std::vector<double>{c->E, c->L, c->Q};
+  });
+
+  m.def(
+      "write_trajectories",
+      [](const std::string& path, const MetricSpec& spec, const std::vector<Trajectory>& tr, const std::string& scenario,
+         const std::string& title) { write_trajectories(path, TrajectoryFile{scenario, title, spec, tr}); },
+      "path"_a, "spec"_a, "trajectories"_a, "scenario"_a = "python", "title"_a = "");
+  m.def("read_trajectories", [](const std::string& path) {
+    TrajectoryFile f = read_trajectories(path);
+    return nb::make_tuple(f.metric, f.trajectories, f.title);
+  });
+
+  nb::class_<RenderOptions>(m, "RenderOptions")
+      .def(nb::init<>())
+      .def_rw("width", &RenderOptions::width)
+      .def_rw("height", &RenderOptions::height)
+      .def_rw("fps", &RenderOptions::fps)
+      .def_rw("seconds", &RenderOptions::seconds)
+      .def_rw("extent", &RenderOptions::extent)
+      .def_rw("elevation", &RenderOptions::elevation)
+      .def_rw("orbit", &RenderOptions::orbit)
+      .def_rw("trail", &RenderOptions::trail)
+      .def_rw("t_start", &RenderOptions::t_start)
+      .def_rw("t_end", &RenderOptions::t_end);
+  m.def(
+      "render_movie",
+      [](const std::string& h5, const std::string& mp4, const RenderOptions& o) {
+        nb::gil_scoped_release release;
+        return render_movie(h5, mp4, o);
+      },
+      "h5"_a, "mp4"_a, "options"_a = RenderOptions{});
+}

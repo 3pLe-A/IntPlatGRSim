@@ -251,7 +251,7 @@ Scenario kasner() {
 Scenario sds() {
   Scenario s;
   s.name = "sds";
-  s.title = "Black hole in a de Sitter universe: inside the static radius matter falls in, outside it is swept away";
+  s.title = "Black hole in a de Sitter universe (Schwarzschild-de Sitter)";
   s.metric.name = "schwarzschild_de_sitter";
   s.metric.M = 1.0;
   s.metric.Lambda = 3e-3;

@@ -378,7 +378,7 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
       if (P.t.empty()) continue;
       const Color col = color_of(i);
       const bool faint = mixed && P.mu2 > 0;
-      const float width = faint ? 0.7f : (ntr > 6 ? 0.9f : 1.3f);
+      const float width = faint ? 0.7f : (mixed ? 2.0f : (ntr > 6 ? 0.9f : 1.3f));
       size_t visible = 0;
       while (visible + 1 < P.t.size() && P.t[visible + 1] <= tnow) ++visible;
       const size_t stride = std::max<size_t>(1, visible / 1500);
