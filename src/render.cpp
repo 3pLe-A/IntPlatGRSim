@@ -178,6 +178,71 @@ struct Surfaces {
   }
 };
 
+// Axisymmetric surface given as Cartesian distance d(theta) (from the HDF5 /surfaces group).
+struct Profile {
+  std::vector<double> th, d;
+  double dmax = 0;
+  bool ok() const { return dmax > 0; }
+  double at(double t) const {
+    if (th.size() < 2) return 0;
+    if (t <= th.front()) return d.front();
+    if (t >= th.back()) return d.back();
+    size_t k = size_t((t - th.front()) / (th.back() - th.front()) * (th.size() - 1));
+    k = std::min(k, th.size() - 2);
+    const double u = (t - th[k]) / (th[k + 1] - th[k]);
+    return d[k] + u * (d[k + 1] - d[k]);
+  }
+  double fn(V3 p) const {  // > 0 outside
+    const double R = std::sqrt(dot(p, p));
+    return R - at(std::acos(std::clamp(p.z / std::max(R, 1e-300), -1.0, 1.0)));
+  }
+  bool hit(V3 o, V3 dir, double tmax, double& t, V3& n) const {
+    const double Rb = dmax * 1.001;
+    const double b = dot(o, dir), c = dot(o, o) - Rb * Rb, disc = b * b - c;
+    if (disc < 0) return false;
+    const double t0 = std::max(0.0, -b - std::sqrt(disc)), t1 = std::min(tmax, -b + std::sqrt(disc));
+    if (t1 <= t0) return false;
+    const int N = 128;
+    double prev = fn(o + t0 * dir), tp = t0;
+    for (int k = 1; k <= N; ++k) {
+      const double tk = t0 + (t1 - t0) * k / N, fk = fn(o + tk * dir);
+      if (prev > 0 && fk <= 0) {
+        double lo = tp, hi = tk;
+        for (int it = 0; it < 30; ++it) {
+          const double mid = 0.5 * (lo + hi);
+          (fn(o + mid * dir) > 0 ? lo : hi) = mid;
+        }
+        t = hi;
+        const V3 p = o + t * dir;
+        const double e = 1e-4 * dmax;
+        n = normalize(V3{fn(p + V3{e, 0, 0}) - fn(p - V3{e, 0, 0}), fn(p + V3{0, e, 0}) - fn(p - V3{0, e, 0}),
+                         fn(p + V3{0, 0, e}) - fn(p - V3{0, 0, e})});
+        return true;
+      }
+      prev = fk;
+      tp = tk;
+    }
+    return false;
+  }
+};
+
+Profile make_profile(const std::vector<double>& th, const std::vector<double>& d) {
+  Profile p;
+  p.th = th;
+  p.d = d;
+  for (double v : d) p.dmax = std::max(p.dmax, v);
+  return p;
+}
+
+// "#RRGGBB label" -> explicit colour.
+bool label_color(const std::string& lab, Color& c) {
+  if (lab.size() < 8 || lab[0] != '#') return false;
+  const unsigned v = std::strtoul(lab.substr(1, 6).c_str(), nullptr, 16);
+  c = {((v >> 16) & 255) / 255.0f, ((v >> 8) & 255) / 255.0f, (v & 255) / 255.0f};
+  return true;
+}
+std::string strip_color(const std::string& lab) { return (lab.size() >= 8 && lab[0] == '#') ? lab.substr(8) : lab; }
+
 Color palette(int i, int n) {
   static const Color base[] = {{0.30f, 0.75f, 1.00f}, {1.00f, 0.62f, 0.20f}, {0.45f, 0.95f, 0.45f},
                                {1.00f, 0.40f, 0.55f}, {0.80f, 0.60f, 1.00f}, {1.00f, 0.90f, 0.35f}};
@@ -192,6 +257,7 @@ Color palette(int i, int n) {
 struct Path {
   std::vector<double> t;
   std::vector<V3> p;
+  std::vector<V3> vec;  // optional arrows (unit vectors)
   int status = 0;
   double mu2 = 1;
   std::string label;
@@ -227,8 +293,21 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
   const double M = ms.M, a = mn == "kerr" ? ms.a : 0.0;
   const SchwarzschildDeSitter sdsm{M, 0.0, ms.Lambda};
   const double rp = kerrlike ? kerr::horizon_plus(M, a) : (sds ? sdsm.horizon_radius() : 0.0);
-  const bool has_bh = rp > 0;
+  const bool has_bh = rp > 0 || (!f.surfaces.empty() && *std::max_element(f.surfaces.horizon.begin(), f.surfaces.horizon.end()) > 0);
   Surfaces surf{M, a, rp, kerrlike && std::abs(a) > 1e-6};
+  // Generic special surfaces stored in the file (any stationary metric, incl. generated ones).
+  const SurfaceProfiles& SP = f.surfaces;
+  const bool generic = !SP.empty() && !kerrlike;
+  const Profile hprof = generic ? make_profile(SP.theta, SP.horizon) : Profile{};
+  Profile eprof = generic ? make_profile(SP.theta, SP.ergo) : Profile{};
+  if (eprof.ok() && hprof.ok()) {
+    double dd = 0;
+    for (size_t k = 0; k < SP.theta.size(); ++k) dd = std::max(dd, std::abs(SP.ergo[k] - SP.horizon[k]));
+    if (dd < 1e-3) eprof = Profile{};  // static: ergosurface coincides with the horizon
+  }
+  double tmax_abs = 0;
+  for (double v : SP.tendicity) tmax_abs = std::max(tmax_abs, std::abs(v));
+  const Profile tprof = SP.tendicity.empty() ? Profile{} : make_profile(SP.theta, SP.tendicity);
   std::unique_ptr<cosmo::Background> bg;
   if (flrw) bg = std::make_unique<cosmo::Background>(ms.cosmo);
 
@@ -252,10 +331,12 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
     P.status = tr.status;
     P.mu2 = tr.mu2;
     P.label = tr.label;
-    for (auto& s : tr.samples) {
+    for (size_t k = 0; k < tr.samples.size(); ++k) {
+      const auto& s = tr.samples[k];
       if (s[0] < opt.t_start || s[0] > opt.t_end) continue;
       P.t.push_back(s[0]);
       P.p.push_back(display(s));
+      if (k < tr.vectors.size()) P.vec.push_back(V3{tr.vectors[k][0], tr.vectors[k][1], tr.vectors[k][2]});
       auto_extent = std::max(auto_extent, std::sqrt(dot(P.p.back(), P.p.back())));
     }
     if (!P.t.empty()) {
@@ -286,6 +367,8 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
   std::vector<size_t> cursor(ntr, 0);
   Kokkos::Timer timer;
   auto color_of = [&](int i) {
+    Color lc;
+    if (label_color(paths[i].label, lc)) return lc;
     if (!mixed) return palette(i, ntr);
     if (paths[i].mu2 > 0) return Color{0.55f, 0.62f, 0.85f};
     int k = 0;
@@ -313,15 +396,24 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
           if (has_bh) {
             double th, te;
             V3 nh, ne;
-            const bool hh = surf.hit_horizon(cam.pos, d, th, nh);
+            const bool hh = generic ? hprof.hit(cam.pos, d, 1e30, th, nh) : surf.hit_horizon(cam.pos, d, th, nh);
             if (hh) {
               const double rim = std::pow(1.0 - std::abs(dot(nh, d)), 3.0);
               const double lamb = std::max(0.0, dot(nh, normalize(V3{-0.4, -0.6, 0.7})));
               c = Color{float(0.02 + 0.05 * lamb + 0.35 * rim), float(0.02 + 0.04 * lamb + 0.22 * rim),
                         float(0.03 + 0.08 * lamb + 0.55 * rim)};
               zbuf = float(dot((cam.pos + th * d) - cam.pos, cam.fw));
+              if (!SP.tendicity.empty() && tmax_abs > 0) {  // horizon tendicity: red stretching, blue squeezing
+                const V3 hp = cam.pos + th * d;
+                const double hth = std::acos(std::clamp(hp.z / std::sqrt(dot(hp, hp)), -1.0, 1.0));
+                const double v = tprof.at(hth) / tmax_abs;
+                const Color tc = v < 0 ? Color{1.0f, 0.25f, 0.2f} : Color{0.25f, 0.45f, 1.0f};
+                c = mix(c, tc, float(std::min(1.0, std::abs(v)) * (0.35 + 0.5 * lamb)));
+              }
             }
-            if (surf.hit_ergo(cam.pos, d, hh ? th : 1e30, te, ne)) {
+            const bool he = generic ? eprof.ok() && eprof.hit(cam.pos, d, hh ? th : 1e30, te, ne)
+                                    : surf.hit_ergo(cam.pos, d, hh ? th : 1e30, te, ne);
+            if (he) {
               const double rim = std::pow(1.0 - std::abs(dot(ne, d)), 2.0);
               c = mix(c, Color{0.95f, 0.45f, 0.15f}, float(0.10 + 0.35 * rim));
             }
@@ -359,6 +451,10 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
       ring(isco_r, Color{1.0f, 0.75f, 0.3f}, 0.6f, true);
       line3(im, cam, V3{0, 0, surf.rp}, V3{0, 0, std::max(4.0, 0.25 * extent)}, 0.8, Color{0.7f, 0.75f, 0.9f}, 0.7f);
     }
+    if (generic && !sds) {
+      if (SP.isco_pro > 0) ring(SP.isco_pro, Color{1.0f, 0.75f, 0.3f}, 0.6f, true);
+      if (SP.photon_pro > 0) ring(SP.photon_pro, Color{0.4f, 0.9f, 1.0f}, 0.5f, true);
+    }
     if (sds) {
       ring(sdsm.cosmological_horizon(), Color{0.9f, 0.4f, 0.9f}, 0.8f, true);
       ring(sdsm.static_radius(), Color{0.5f, 1.0f, 0.6f}, 0.6f, true);
@@ -390,6 +486,20 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
       V3 head;
       if (path_at(P, tnow, head, cursor[i])) {
         if (visible < P.t.size()) line3(im, cam, P.p[visible], head, width, col, faint ? 0.5f : 1.0f);
+        if (!P.vec.empty()) {  // arrow for the per-sample vector (e.g. gyroscope spin)
+          size_t kv = std::min(cursor[i], P.vec.size() - 1);
+          const V3 v = P.vec[kv];
+          const double L = 0.12 * extent;
+          const V3 tip = head + L * v;
+          line3(im, cam, head, tip, 2.2, Color{1.0f, 0.95f, 0.4f}, 1.0f);
+          // arrow head: two short strokes back from the tip
+          V3 side = cross(v, normalize(cam.pos - head));
+          if (dot(side, side) > 1e-12) {
+            side = normalize(side);
+            line3(im, cam, tip, tip - 0.25 * L * v + 0.12 * L * side, 2.0, Color{1.0f, 0.95f, 0.4f}, 1.0f);
+            line3(im, cam, tip, tip - 0.25 * L * v - 0.12 * L * side, 2.0, Color{1.0f, 0.95f, 0.4f}, 1.0f);
+          }
+        }
         double sx, sy, sz;
         const bool done = tnow >= P.t.back();
         if (done && P.status == kHorizon) ++captured;
@@ -441,14 +551,28 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
     }
     // Legend: every trajectory when few, otherwise the photons plus a count.
     std::vector<int> legend;
-    for (int i = 0; i < ntr; ++i)
-      if (ntr <= 6 || (mixed && paths[i].mu2 == 0 && nphot <= 6)) legend.push_back(i);
+    std::vector<std::string> seen;
+    bool grouped = true;  // many trajectories sharing a few explicit "#RRGGBB" labels (field lines)
+    for (int i = 0; i < ntr; ++i) {
+      Color tmp;
+      if (!label_color(paths[i].label, tmp)) { grouped = false; break; }
+      if (std::find(seen.begin(), seen.end(), paths[i].label) == seen.end()) seen.push_back(paths[i].label);
+    }
+    grouped = grouped && ntr > 6 && seen.size() <= 6;
+    if (grouped) {
+      for (auto& lab : seen)
+        for (int i = 0; i < ntr; ++i)
+          if (paths[i].label == lab) { legend.push_back(i); break; }
+    } else {
+      for (int i = 0; i < ntr; ++i)
+        if (ntr <= 6 || (mixed && paths[i].mu2 == 0 && nphot <= 6)) legend.push_back(i);
+    }
     for (size_t li = 0; li < legend.size(); ++li) {
       const int i = legend[li];
-      const int y = H - 24 - 16 * int(legend.size() - li) - (mixed ? 22 : 0);
+      const int y = H - 24 - 16 * int(legend.size() - li) - ((mixed || grouped) ? 22 : 0);
       for (int dy = 0; dy < 8; ++dy)
         for (int dx = 0; dx < 14; ++dx) im.blend(24 + dx, y + dy, color_of(i), 1.0f);
-      std::string lab = paths[i].label;
+      std::string lab = strip_color(paths[i].label);
       const Path& P = paths[i];
       if (flrw && P.mu2 == 0 && !P.t.empty() && tnow >= P.t.front()) {
         const double ae = bg->a_of_t(P.t.front()), ac = bg->a_of_t(std::min(tnow, P.t.back()));
@@ -459,7 +583,10 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
       if (!P.t.empty() && tnow >= P.t.back() && P.status == kEscaped) lab += "  -> ESCAPED";
       draw_text(im, 46, y, lab, 1, white);
     }
-    if (ntr > 6) {
+    if (ntr > 6 && grouped) {
+      std::snprintf(buf, sizeof buf, "%d FIELD LINES   HORIZON COLOURED BY ITS NORMAL-NORMAL COMPONENT", ntr);
+      draw_text(im, 24, H - 36, buf, 2, white);
+    } else if (ntr > 6) {
       if (flrw)
         std::snprintf(buf, sizeof buf, "%d COMOVING GALAXIES (AT REST IN COMOVING COORDINATES)   %d LIGHT RAYS", nmass,
                       nphot);

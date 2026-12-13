@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <stdexcept>
+#include <vector>
 
 #include "genrel/dual.hpp"
 #include "genrel/geodesic.hpp"
@@ -15,6 +16,7 @@ namespace genrel {
 
 using Mat4 = std::array<std::array<double, 4>, 4>;
 using Mat3 = std::array<std::array<double, 3>, 3>;
+constexpr double kPiF = 3.14159265358979323846;
 
 // Gamma^a_{bc} from exact first derivatives of g_{ab} (dual numbers).
 template <class Metric>
@@ -218,6 +220,136 @@ void gyro_rhs(const Metric& m, const double* y, double* dy) {
       for (int nu = 0; nu < 4; ++nu) s += G[a][mu][nu] * y[8 + a] * dy[nu];
     dy[8 + mu] = s;
   }
+}
+
+
+// ---- special surfaces of any stationary (axisymmetric) metric ----------------------
+// Killing inner products X = g(d_t,d_t), Y = g(d_t,d_phi), Z = g(d_phi,d_phi).
+template <class Metric>
+void killing_products(const Metric& m, const double* x, double& X, double& Y, double& Z) {
+  double g[4][4];
+  m.lower(x, g);
+  const double ph[4] = {0, -x[2], x[1], 0};
+  X = g[0][0];
+  Y = 0;
+  Z = 0;
+  for (int i = 0; i < 4; ++i) {
+    Y += g[0][i] * ph[i];
+    for (int j = 0; j < 4; ++j) Z += g[i][j] * ph[i] * ph[j];
+  }
+}
+
+// Normalised gradient norm of the radius function R = m.radius(x): N = g^{mu nu} dR dR.
+// N = 0 on a Killing horizon of a stationary metric (surfaces R = const become null).
+template <class Metric>
+double radial_norm(const Metric& m, const double* x) {
+  double gi[4][4], dR[4] = {0, 0, 0, 0};
+  m.inverse(x, gi);
+  const double h = 1e-6 * std::max(1.0, m.radius(x));
+  for (int i = 1; i < 4; ++i) {
+    double xp[4] = {x[0], x[1], x[2], x[3]}, xm[4] = {x[0], x[1], x[2], x[3]};
+    xp[i] += h;
+    xm[i] -= h;
+    dR[i] = (m.radius(xp) - m.radius(xm)) / (2 * h);
+  }
+  double s = 0;
+  for (int i = 0; i < 4; ++i)
+    for (int j = 0; j < 4; ++j) s += gi[i][j] * dR[i] * dR[j];
+  return s;
+}
+
+// Black-hole-type root of f along the ray d*(sin th, 0, cos th): the largest d at
+// which f changes from negative (inside) to positive (outside).  For the horizon
+// (f = g^{RR}) this skips inner (Cauchy) and cosmological horizons; for the
+// ergosurface (f = -g_tt) it picks the outer ergosurface.
+template <class F>
+double bh_root(F&& f, double th, double dmax, double dmin = 1e-3) {
+  auto at = [&](double d) {
+    const double x[4] = {0, d * std::sin(th), 0, d * std::cos(th)};
+    return f(x);
+  };
+  const int N = 4000;
+  double prev = at(dmax), dprev = dmax;
+  for (int k = 1; k <= N; ++k) {
+    const double d = dmax - (dmax - dmin) * k / N, v = at(d);
+    if (std::isfinite(v) && std::isfinite(prev) && v < 0 && prev >= 0) {
+      double lo = d, hi = dprev;
+      for (int it = 0; it < 60; ++it) {
+        const double mid = 0.5 * (lo + hi);
+        (at(mid) < 0 ? lo : hi) = mid;
+      }
+      return 0.5 * (lo + hi);
+    }
+    prev = v;
+    dprev = d;
+  }
+  return 0.0;
+}
+
+struct SpecialSurfaces {
+  std::vector<double> theta, horizon, ergo;  // Cartesian distance from the origin vs polar angle
+  double photon_pro = 0, photon_retro = 0, isco_pro = 0, isco_retro = 0;  // radius() values, equatorial
+};
+
+// Equatorial circular geodesics: d_R(X + 2 Omega Y + Omega^2 Z) = 0 gives Omega(R);
+// photon orbits where X + 2 Omega Y + Omega^2 Z = 0, ISCO where dE/dR = 0.
+template <class Metric>
+void circular_orbit(const Metric& m, double R, bool prograde, double& Om, double& E, double& norm) {
+  auto KP = [&](double r, double& X, double& Y, double& Z) {
+    // point on the equatorial x axis with m.radius == r (invert by bisection)
+    double lo = 0, hi = 4 * r + 10;
+    for (int it = 0; it < 100; ++it) {
+      const double mid = 0.5 * (lo + hi), x[4] = {0, mid, 0, 0};
+      (m.radius(x) < r ? lo : hi) = mid;
+    }
+    const double x[4] = {0, 0.5 * (lo + hi), 0, 0};
+    killing_products(m, x, X, Y, Z);
+  };
+  const double h = 1e-5 * R;
+  double X, Y, Z, Xp, Yp, Zp, Xm, Ym, Zm;
+  KP(R, X, Y, Z);
+  KP(R + h, Xp, Yp, Zp);
+  KP(R - h, Xm, Ym, Zm);
+  const double dX = (Xp - Xm) / (2 * h), dY = (Yp - Ym) / (2 * h), dZ = (Zp - Zm) / (2 * h);
+  const double disc = dY * dY - dX * dZ;
+  Om = (-dY + (prograde ? 1 : -1) * std::sqrt(std::max(0.0, disc))) / dZ;
+  norm = X + 2 * Om * Y + Om * Om * Z;  // < 0 timelike
+  E = norm < 0 ? -(X + Om * Y) / std::sqrt(-norm) : NAN;
+}
+
+template <class Metric>
+SpecialSurfaces special_surfaces(const Metric& m, double dmax = 40, int ntheta = 181) {
+  SpecialSurfaces s;
+  for (int k = 0; k < ntheta; ++k) {
+    const double th = 1e-4 + (kPiF - 2e-4) * k / (ntheta - 1);
+    s.theta.push_back(th);
+    s.horizon.push_back(bh_root([&](const double* x) { return radial_norm(m, x); }, th, dmax));
+    s.ergo.push_back(bh_root([&](const double* x) { double g[4][4]; m.lower(x, g); return -g[0][0]; }, th, dmax));
+  }
+  const double rh = m.horizon_radius();
+  for (bool pro : {true, false}) {
+    // photon orbit: outermost zero of the circular-orbit norm
+    double lo = std::max(rh, 1e-3) * 1.0001, hi = 30;
+    auto nrm = [&](double R) { double Om, E, n; circular_orbit(m, R, pro, Om, E, n); return n; };
+    if (nrm(hi) < 0 && nrm(lo) > 0) {
+      for (int it = 0; it < 80; ++it) { const double mid = 0.5 * (lo + hi); (nrm(mid) > 0 ? lo : hi) = mid; }
+      (pro ? s.photon_pro : s.photon_retro) = 0.5 * (lo + hi);
+    }
+    // ISCO: minimum of E(R) on the timelike branch
+    const double rph = pro ? s.photon_pro : s.photon_retro;
+    auto dE = [&](double R) {
+      double Om, Ep, Em, n;
+      circular_orbit(m, R * (1 + 1e-6), pro, Om, Ep, n);
+      circular_orbit(m, R * (1 - 1e-6), pro, Om, Em, n);
+      return Ep - Em;
+    };
+    double a = rph > 0 ? rph * 1.001 : rh * 1.01 + 0.01, b = 60;
+    if (std::isfinite(dE(a)) && dE(a) < 0 && dE(b) > 0) {
+      for (int it = 0; it < 80; ++it) { const double mid = 0.5 * (a + b); (dE(mid) < 0 ? a : b) = mid; }
+      (pro ? s.isco_pro : s.isco_retro) = 0.5 * (a + b);
+    }
+  }
+  return s;
 }
 
 }  // namespace genrel

@@ -82,14 +82,14 @@ int orbit(const std::string& out, const Args& A) {
   m.name = "kerr";
   m.a = A.num("--a", 0.9);
   const int W = int(A.num("--w", 1280)), H = int(A.num("--h", 720)), N = int(A.num("--frames", 600));
-  const double r = A.num("--r", 25);
+  const double r = A.num("--r", 35);
   SceneSpec sc = scene_from(A);
   FILE* p = open_movie(out, W, H, 30);
   double total = 0;
   for (int f = 0; f < N; ++f) {
     const double s = double(f) / N;
     const double incl = 55 - 40 * std::cos(2 * kPi * s);  // 15 .. 95 degrees
-    const CameraSpec c = camera_at(m, r, incl, 360 * s, 50, W, H);
+    const CameraSpec c = camera_at(m, r, incl, 360 * s, 55, W, H);
     const Image img = raytrace(m, c, sc);
     total += img.seconds;
     frame_out(p, img, A.num("--exposure", 1.0));
@@ -134,6 +134,7 @@ int fall(const std::string& out, const Args& A) {
   sc.r_far = 200;
   FILE* p = open_movie(out, W, H, 30);
   double total = 0;
+  std::vector<unsigned char> frame(size_t(W) * H * 3);
   for (int f = 0; f < N; ++f) {
     const State& y = S[idx[f]];
     CameraSpec c;
@@ -144,18 +145,28 @@ int fall(const std::string& out, const Args& A) {
       c.u[i] = 0;
       for (int j = 0; j < 4; ++j) c.u[i] += gi[i][j] * y[4 + j];
     }
-    c.look[0] = -1;
-    c.look[1] = c.look[2] = 0;
-    c.fov_deg = 90;
-    c.width = W;
+    // Split screen: left looking toward the hole, right looking back out (same observer).
+    c.fov_deg = 100;
+    c.width = W / 2;
     c.height = H;
-    const Image img = raytrace(m, c, sc);
-    total += img.seconds;
-    frame_out(p, img, 1.0);
-    if (f % 50 == 0) std::fprintf(stderr, "\r  frame %d/%d r = %.3f M (%.2f s/frame)", f, N, std::abs(y[1]), img.seconds);
+    for (int side = 0; side < 2; ++side) {
+      c.look[0] = side == 0 ? -1 : 1;
+      c.look[1] = c.look[2] = 0;
+      const Image img = raytrace(m, c, sc);
+      total += img.seconds;
+      const auto rgb = to_rgb8(img, 1.0);
+      for (int j = 0; j < H; ++j)
+        for (int i = 0; i < W / 2; ++i)
+          for (int k = 0; k < 3; ++k) frame[(size_t(j) * W + side * (W / 2) + i) * 3 + k] = rgb[(size_t(j) * (W / 2) + i) * 3 + k];
+    }
+    for (int j = 0; j < H; ++j)  // divider
+      for (int k = 0; k < 3; ++k) frame[(size_t(j) * W + W / 2) * 3 + k] = 90;
+    fwrite(frame.data(), 1, frame.size(), p);
+    if (f % 50 == 0) std::fprintf(stderr, "\r  frame %d/%d r = %.3f M", f, N, std::abs(y[1]));
   }
   pclose(p);
-  std::printf("\n%s: %d frames from r = %.0f M to r = %.2f M, mean %.3f s/frame\n", out.c_str(), N, r0, rmin, total / N);
+  std::printf("\n%s: %d frames (two views each) from r = %.0f M to r = %.2f M, mean %.3f s/frame\n", out.c_str(), N,
+              r0, rmin, total / N);
   return 0;
 }
 
@@ -190,18 +201,23 @@ int lens(const std::string& out, const Args& A) {
 }
 
 int shadows(const std::string& dir, const Args& A) {
-  for (double a : {0.0, 0.5, 0.9, 0.998}) {
-    MetricSpec m;
-    m.name = "kerr";
-    m.a = a;
-    const CameraSpec c = camera_at(m, 50, 85, 0, 22, int(A.num("--w", 1280)), int(A.num("--h", 720)));
-    SceneSpec sc;
-    const Image img = raytrace(m, c, sc);
-    char path[512];
-    std::snprintf(path, sizeof path, "%s/shadow_a%.3f.png", dir.c_str(), a);
-    write_png(path, img, 1.0);
-    std::printf("%s: %.3f s\n", path, img.seconds);
-  }
+  for (double a : {0.0, 0.5, 0.9, 0.998})
+    for (bool disk : {false, true}) {
+      MetricSpec m;
+      m.name = "kerr";
+      m.a = a;
+      // Edge-on view without a disk shows the shadow's D shape (frame dragging);
+      // with a disk, a slightly tilted view shows the lensed far side above the hole.
+      const CameraSpec c = camera_at(m, 50, disk ? 82 : 90, 0, disk ? 34 : 30, int(A.num("--w", 1280)),
+                                     int(A.num("--h", 720)));
+      SceneSpec sc;
+      sc.disk = disk;
+      const Image img = raytrace(m, c, sc);
+      char path[512];
+      std::snprintf(path, sizeof path, "%s/%s_a%.3f.png", dir.c_str(), disk ? "disk" : "shadow", a);
+      write_png(path, img, 1.0);
+      std::printf("%s: %.3f s\n", path, img.seconds);
+    }
   return 0;
 }
 

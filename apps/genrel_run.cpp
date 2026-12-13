@@ -11,6 +11,7 @@
 #include <cstring>
 #include <string>
 
+#include "genrel/fields.hpp"
 #include "genrel/io.hpp"
 #include "scenarios.hpp"
 
@@ -51,7 +52,20 @@ int run_scenario(const std::string& name, const std::string& outdir, bool host) 
   std::printf("%s: %zu trajectories in %.3f s on %s\n", name.c_str(), tr.size(), sec,
               host ? Kokkos::DefaultHostExecutionSpace::name() : Kokkos::DefaultExecutionSpace::name());
   summarize(s, tr);
-  TrajectoryFile f{s.name, s.title, s.metric, std::move(tr)};
+  TrajectoryFile f{s.name, s.title, s.metric, std::move(tr), {}};
+  const std::string mn = s.metric.name;
+  if (mn == "schwarzschild" || mn == "kerr" || mn == "schwarzschild_de_sitter" || mn == "constant_density_star")
+    with_metric(s.metric, [&](const auto& m) {
+      const SpecialSurfaces S = special_surfaces(m, 40, 91);
+      f.surfaces.theta = S.theta;
+      f.surfaces.horizon = S.horizon;
+      f.surfaces.ergo = S.ergo;
+      f.surfaces.photon_pro = S.photon_pro;
+      f.surfaces.photon_retro = S.photon_retro;
+      f.surfaces.isco_pro = S.isco_pro;
+      f.surfaces.isco_retro = S.isco_retro;
+      return 0;
+    });
   const std::string path = outdir + "/" + name + ".h5";
   write_trajectories(path, f);
   std::printf("  wrote %s\n", path.c_str());

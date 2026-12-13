@@ -17,6 +17,7 @@ struct Trajectory {
   long steps = 0, rejected = 0;
   int equatorial_crossings = 0;
   std::vector<State> samples;
+  std::vector<std::array<double, 3>> vectors;  // optional per-sample vector (e.g. gyroscope spin)
 };
 
 struct BatchInput {

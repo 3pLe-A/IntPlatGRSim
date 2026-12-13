@@ -219,7 +219,9 @@ double trace(const Metric& m, const CameraSpec& cam, const SceneSpec& sc, bool k
               // Step collapse next to the horizon: the ray is winding onto the past
               // horizon (t and the Kerr–Schild azimuth diverge there) -> captured.
               double xx[4] = {double(y[0]), double(y[1]), double(y[2]), double(y[3])};
-              if (rh > 0 && !inside && m.radius(xx) < 1.5 * rh) cls = kPixHorizon;
+              // (A camera inside the hole sees the past horizon in these directions: no light
+              // from our universe arrives along them either.)
+              if (rh > 0 && m.radius(xx) < 1.5 * rh) cls = kPixHorizon;
               break;
             }
             continue;
@@ -251,10 +253,14 @@ double trace(const Metric& m, const CameraSpec& cam, const SceneSpec& sc, bool k
               for (int i = 0; i < 4; ++i) Eem += double(ym[4 + i]) * ut * V[i];
               const double gfac = 1.0 / Eem;
               const double F = pt_flux(spin, rin, r) / Fmax;
-              const double I = gfac * gfac * gfac * gfac * F * exposure;
+              // Faint spiral texture fixed to the emitting gas (azimuth at emission, co-rotating
+              // with Omega t) so rotation and lensing distortions are visible.
+              const double phe = Kokkos::atan2(xc[2], xc[1]) - Om * xc[0];
+              const double tex = 0.82 + 0.18 * Kokkos::cos(7.0 * Kokkos::log(r) * 3.0 + 3.0 * phe);
+              const double I = gfac * gfac * gfac * gfac * F * exposure * tex;
               float bc[3];
               blackbody(9000.0 * gfac * Kokkos::pow(F, 0.25), bc);
-              const float lum = float(I * 2.2);
+              const float lum = float(I * 1.3);
               for (int c = 0; c < 3; ++c) col[c] = bc[c] / (0.2126f * bc[0] + 0.7152f * bc[1] + 0.0722f * bc[2] + 1e-6f) * lum;
               red = float(gfac);
               rh_out = float(r);
@@ -273,7 +279,7 @@ double trace(const Metric& m, const CameraSpec& cam, const SceneSpec& sc, bool k
           if (r < 0.05) { cls = kPixHorizon; break; }  // central singularity
           // Past-directed rays falling onto the (past) horizon never cross it in
           // ingoing Kerr–Schild coordinates: t -> -infinity while r stays bounded.
-          if (rh > 0 && !inside && r < 2 * rh && double(pos[0] - y[0]) > t_capture) { cls = kPixHorizon; break; }
+          if (rh > 0 && r < 2 * rh && double(pos[0] - y[0]) > t_capture) { cls = kPixHorizon; break; }
           if (r > r_far && rdot > 0) {
             const double vx = k1[1], vy = k1[2], vz = k1[3];
             const double v = Kokkos::sqrt(vx * vx + vy * vy + vz * vz);

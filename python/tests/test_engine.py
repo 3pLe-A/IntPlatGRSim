@@ -90,3 +90,17 @@ def test_hdf5_roundtrip(tmp_path):
     spec2, trs2, title = genrel.read_trajectories(path)
     assert title == "roundtrip" and spec2.name == "schwarzschild"
     assert np.array_equal(trs2[0].states, trs[0].states)
+
+
+def test_raytrace_schwarzschild_shadow_size():
+    spec = genrel.MetricSpec("schwarzschild", 1.0, 0.0)
+    cam = genrel.camera_at(spec, 30.0, 90.0, 0.0, 40.0, 401, 401)
+    sc = genrel.SceneSpec()
+    sc.disk = False
+    img = genrel.raytrace(spec, cam, sc)
+    row = img["cls"][200]
+    width = (row == 0).sum()                      # captured pixels across the centre row
+    tan_half = math.tan(math.radians(20.0))
+    alpha = math.asin(math.sqrt(27.0) / 30 * math.sqrt(1 - 2 / 30.0))
+    expect = 2 * math.tan(alpha) / tan_half * 401 / 2
+    assert abs(width - expect) <= 2               # within a pixel on each side

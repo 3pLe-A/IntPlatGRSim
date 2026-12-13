@@ -787,6 +787,34 @@ void test_tidal_fields() {
   CHECK_TRUE(bnorm > 1e-3 * scale, "Kerr frame-drag field B_ij is non-zero");
 }
 
+void test_special_surfaces() {
+  const double a = 0.9;
+  const Kerr m{1.0, a};
+  const SpecialSurfaces S = special_surfaces(m, 40, 37);
+  const double rp = m.horizon_radius();
+  double wh = 0, we = 0;
+  for (size_t k = 0; k < S.theta.size(); ++k) {
+    // The profiles are Cartesian distances along Cartesian polar angles; check that each
+    // point lies on the analytic surface: BL r = r_+ and r = 1 + sqrt(1 - a^2 cos^2 theta_BL).
+    const double th = S.theta[k];
+    const double xh[4] = {0, S.horizon[k] * std::sin(th), 0, S.horizon[k] * std::cos(th)};
+    const double xe[4] = {0, S.ergo[k] * std::sin(th), 0, S.ergo[k] * std::cos(th)};
+    const double re = m.radius(xe), ce = xe[3] / re;
+    wh = std::max(wh, std::abs(m.radius(xh) - rp));
+    we = std::max(we, std::abs(re - (1 + std::sqrt(1 - a * a * ce * ce))));
+  }
+  CHECK_CLOSE(wh, 0.0, 1e-6, "generic horizon finder = Kerr outer horizon (all theta)");
+  CHECK_CLOSE(we, 0.0, 1e-6, "generic ergosurface finder = 1 + sqrt(1 - a^2 cos^2)");
+  CHECK_CLOSE(S.isco_pro, kerr::isco(1, a, true), 1e-5, "generic ISCO (prograde) = BPT");
+  CHECK_CLOSE(S.isco_retro, kerr::isco(1, a, false), 1e-5, "generic ISCO (retrograde) = BPT");
+  CHECK_CLOSE(S.photon_pro, kerr::photon_orbit(1, a, true), 1e-6, "generic photon orbit (prograde)");
+  CHECK_CLOSE(S.photon_retro, kerr::photon_orbit(1, a, false), 1e-6, "generic photon orbit (retrograde)");
+  const SchwarzschildDeSitter sds{1.0, 0.0, 3e-3};
+  const SpecialSurfaces T = special_surfaces(sds, 40, 5);
+  CHECK_CLOSE(T.horizon[2], sds.horizon_radius(), 1e-6, "SdS: black-hole horizon, not the cosmological one");
+  CHECK_CLOSE(T.photon_pro, 3.0, 1e-6, "SdS photon sphere 3M");
+}
+
 int main(int argc, char** argv) {
   Kokkos::ScopeGuard guard(argc, argv);
   std::map<std::string, std::function<void()>> tests = {
@@ -800,7 +828,8 @@ int main(int argc, char** argv) {
       {"shadow_kerr", test_shadow_kerr},         {"deflection", test_deflection},
       {"disk", test_disk_redshift_and_flux},     {"fp32_vs_fp64", test_fp32_vs_fp64},
       {"frame_dragging", test_frame_dragging},   {"geodetic", test_geodetic_precession},
-      {"lense_thirring", test_lense_thirring},   {"tidal", test_tidal_fields}};
+      {"lense_thirring", test_lense_thirring},   {"tidal", test_tidal_fields},
+      {"surfaces", test_special_surfaces}};
   for (int i = 1; i < argc; ++i) {
     if (argv[i][0] == '-') continue;  // Kokkos options
     auto it = tests.find(argv[i]);

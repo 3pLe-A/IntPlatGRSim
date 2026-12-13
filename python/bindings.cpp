@@ -16,6 +16,7 @@
 #include "genrel/initial_data.hpp"
 #include "genrel/io.hpp"
 #include "genrel/kerr.hpp"
+#include "genrel/raytrace.hpp"
 #include "genrel/render.hpp"
 
 namespace nb = nanobind;
@@ -211,6 +212,61 @@ NB_MODULE(_core, m) {
     TrajectoryFile f = read_trajectories(path);
     return nb::make_tuple(f.metric, f.trajectories, f.title);
   });
+
+  nb::class_<CameraSpec>(m, "CameraSpec")
+      .def(nb::init<>())
+      .def_prop_rw("pos", [](const CameraSpec& c) { return std::vector<double>(c.pos, c.pos + 4); },
+                   [](CameraSpec& c, const std::vector<double>& v) { for (int i = 0; i < 4; ++i) c.pos[i] = v.at(i); })
+      .def_prop_rw("u", [](const CameraSpec& c) { return std::vector<double>(c.u, c.u + 4); },
+                   [](CameraSpec& c, const std::vector<double>& v) { for (int i = 0; i < 4; ++i) c.u[i] = v.at(i); })
+      .def_prop_rw("look", [](const CameraSpec& c) { return std::vector<double>(c.look, c.look + 3); },
+                   [](CameraSpec& c, const std::vector<double>& v) { for (int i = 0; i < 3; ++i) c.look[i] = v.at(i); })
+      .def_prop_rw("up", [](const CameraSpec& c) { return std::vector<double>(c.up, c.up + 3); },
+                   [](CameraSpec& c, const std::vector<double>& v) { for (int i = 0; i < 3; ++i) c.up[i] = v.at(i); })
+      .def_rw("fov_deg", &CameraSpec::fov_deg)
+      .def_rw("width", &CameraSpec::width)
+      .def_rw("height", &CameraSpec::height);
+  m.def("camera_at", &camera_at, "spec"_a, "r"_a, "incl_deg"_a, "azim_deg"_a = 0.0, "fov_deg"_a = 30.0,
+        "width"_a = 640, "height"_a = 360);
+  nb::class_<SceneSpec>(m, "SceneSpec")
+      .def(nb::init<>())
+      .def_rw("disk", &SceneSpec::disk)
+      .def_rw("disk_rin", &SceneSpec::disk_rin)
+      .def_rw("disk_rout", &SceneSpec::disk_rout)
+      .def_rw("sky", &SceneSpec::sky)
+      .def_rw("r_far", &SceneSpec::r_far)
+      .def_rw("fp32", &SceneSpec::fp32)
+      .def_rw("rtol", &SceneSpec::rtol)
+      .def_rw("max_steps", &SceneSpec::max_steps)
+      .def_rw("exposure", &SceneSpec::exposure);
+  m.def(
+      "raytrace",
+      [](const MetricSpec& spec, const CameraSpec& cam, const SceneSpec& sc) {
+        Image img;
+        {
+          nb::gil_scoped_release release;
+          img = raytrace(spec, cam, sc);
+        }
+        const size_t W = img.width, H = img.height;
+        auto arr = [](std::vector<float> v, std::initializer_list<size_t> shape) {
+          auto* buf = new float[v.size()];
+          std::copy(v.begin(), v.end(), buf);
+          nb::capsule owner(buf, [](void* p) noexcept { delete[] static_cast<float*>(p); });
+          return nb::ndarray<nb::numpy, float>(buf, shape.size(), shape.begin(), owner);
+        };
+        std::vector<float> cls(img.cls.begin(), img.cls.end());
+        nb::dict d;
+        d["rgb"] = arr(img.rgb, {H, W, 3});
+        d["cls"] = arr(cls, {H, W});
+        d["redshift"] = arr(img.redshift, {H, W});
+        d["r_hit"] = arr(img.r_hit, {H, W});
+        d["seconds"] = img.seconds;
+        d["steps"] = img.total_steps;
+        return d;
+      },
+      "spec"_a, "camera"_a, "scene"_a = SceneSpec{},
+      "Backward ray tracing on the GPU. Returns rgb (H,W,3 linear), cls (0 horizon, 1 sky, 2 disk, 3 failed), "
+      "redshift g, r_hit and the kernel time.");
 
   nb::class_<RenderOptions>(m, "RenderOptions")
       .def(nb::init<>())

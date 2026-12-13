@@ -11,6 +11,10 @@ Einstein-equation solver.
   pipeline that goes from your assumptions to the Einstein equations, a
   certified and identified solution, and generated C++ for the GPU engine; and
   Python bindings.
+- **Milestone 3**: observable spacetime effects: a GPU ray tracer for any
+  genrel metric, gravitational lensing, black-hole shadows and thin disks,
+  frame dragging, gyroscope precession, and tidal (tendex) and frame-drag
+  (vortex) field lines.
 
 ## Milestone 1: test particles around black holes
 
@@ -81,7 +85,7 @@ scripts/make_movies.sh                           # all scenarios plus eight MP4s
 (cd build && ctest --output-on-failure)
 ```
 
-## Validation (ctest, RTX 4080 SUPER): 13/13 passed
+## Validation (ctest, RTX 4080 SUPER)
 
 | test | result |
 |---|---|
@@ -193,6 +197,78 @@ exe = codegen.build(codegen.generate(s.metric, "static_spherical", "rn", {"M": 1
 back as NumPy arrays. Build with `-DGENREL_PYTHON=ON` (the workstation script
 does this) and set `PYTHONPATH=python`. The Python module needs Kokkos built as
 shared libraries.
+
+## Milestone 3: observable spacetime effects
+
+### GPU ray tracer (`include/genrel/raytrace.hpp`, `apps/genrel_image.cpp`)
+- **Camera**: a pinhole camera at any event, with an orthonormal tetrad built
+  by Gram–Schmidt in the local metric. The observer is static, a ZAMO
+  (automatically inside an ergoregion), or follows any given 4-velocity, such
+  as a freely falling camera, which brings in aberration automatically.
+- **Rays**: backward null geodesics k = −u + nⁱeᵢ, so that E_obs = 1. They
+  are integrated with the same Dormand–Prince stepper, which now takes the
+  floating-point type as a template parameter. FP32 is used for images and
+  FP64 for validation.
+- **What rays hit**:
+  - the horizon. In ingoing Kerr–Schild coordinates, rays falling onto the
+    past horizon are detected by t → −∞ or by step-size collapse next to the
+    horizon.
+  - the celestial sphere, with stars and a 15° coordinate grid so that lensing
+    is easy to see.
+  - an optically thick, geometrically thin prograde Keplerian disk with
+    Page–Thorne flux, redshift g = 1/(k·u_emit) and intensity ∝ g⁴F.
+    Higher-order images appear naturally.
+- **Output**: PNG via ffmpeg, and NumPy arrays through `genrel.raytrace()`
+  (rgb, pixel class, g, r_hit).
+- **Timings (RTX 4080 SUPER)**: 1920×1080, Kerr a = 0.9 with disk and sky:
+  - FP32: 0.066 s (31.6 Mrays/s, 37 steps per ray);
+  - FP64: 2.45 s (0.85 Mrays/s).
+  - FP32 is 37× faster and classifies more than 99.5% of pixels the same as
+    FP64 (redshift error < 1e-4; test `fp32_vs_fp64`).
+  - Movie frames at 1280×720 take 0.035 s.
+
+### Fields and surfaces (`include/genrel/fields.hpp`, `apps/genrel_fields.cpp`)
+- **Curvature**: Christoffel symbols from dual numbers, Riemann tensor,
+  tetrads, the ZAMO angular velocity ω = −g_tφ/g_φφ, and the Weyl parts
+  E_ij and B_ij in any observer frame.
+- **Tendex and vortex lines**: integral curves of the eigenvectors of E_ij
+  and B_ij (Nichols et al. 2011), with horizon tendicity and vorticity.
+- **Gyroscopes**: parallel transport of the spin covector along geodesics,
+  as a 12-component system.
+- **Special surfaces for any stationary metric**: event horizon (g^{RR} = 0
+  with the trapped side inside), ergosurface (g_tt = 0), equatorial photon
+  orbits and ISCO, all from Killing-vector inner products. They are stored in
+  HDF5 `/surfaces` and drawn by the movie renderer, so generated metrics get
+  them too.
+
+### Validation (ctest 23/23, pytest 22/22)
+| test | result |
+|---|---|
+| shadow_schwarzschild | shadow angular radius for static observers at 20 M and 1000 M = asin(√27 M/r · √(1−2M/r)) to 1e-12 |
+| shadow_kerr | horizontal shadow edges vs the Bardeen critical curve for a = 0.5, 0.9, 0.998 at i = 90°, 60°, 17°: all within 1.1e-4 M (observer at 10⁵ M) |
+| deflection | light bending at b = 500 M and 2000 M = 4M/b + 15πM²/4b² + 128M³/3b³ to 3e-7 (relative) |
+| disk | Page–Thorne closed form = integral form to 1e-10; face-on redshift g = √(1−3M/r)/√(1−2M/r_obs) to 3e-8 |
+| fp32_vs_fp64 | FP32 images agree with FP64 (> 99.5% of pixels, \|Δg\| < 1e-4) |
+| frame_dragging | ω on the horizon = Ω_H = a/(r₊²+a²) to machine precision for a = 0.5, 0.9, 0.998; ω → 2J/r³ |
+| geodetic | gyroscope on circular Schwarzschild orbits precesses 2π[1−√(1−3M/r)] per orbit to 2e-8 |
+| lense_thirring | nodal precession of inclined Kerr orbits = Ω_φ − Ω_θ to 0.1%; → 2J/r³ in the weak field (4% at r = 200 M, as expected from O(a/√r) terms) |
+| tidal | Schwarzschild eigenvalues (−2M/r³, M/r³, M/r³) to 1e-14 with a radial stretching eigenvector and B = 0; Kerr E and B symmetric and traceless to 1e-11 |
+| surfaces | generic horizon and ergosurface lie on Kerr's r₊ and 1+√(1−a²cos²θ) to 1e-15; ISCO and photon orbits match BPT; SdS picks the black-hole horizon, not the cosmological one |
+
+### Movies and stills (`outputs/`)
+- `kerr_orbit_raytraced.mp4`: a static camera circling a Kerr hole
+  (a = 0.9) at r = 35 M, inclination 15°–95°, with the disk and the lensed sky
+- `schwarzschild_infall.mp4`: a freely falling camera from r = 30 M through
+  the horizon to r = 0.2 M, split screen (toward the hole | back outward);
+  the camera's worldline is itself integrated by the engine
+- `lensing_flyby.mp4`: a Schwarzschild hole crossing a star field, with an
+  Einstein ring at alignment
+- `tendex.mp4`, `vortex.mp4`: Kerr tendex and vortex lines, with the horizon
+  coloured by tendicity or vorticity
+- `gyroscope.mp4`: a gyroscope on an inclined eccentric Kerr orbit
+  (geodetic + Lense–Thirring precession)
+- `stills/shadow_a*.png` and `stills/disk_a*.png`: shadows and disks for
+  a = 0, 0.5, 0.9, 0.998
 
 Not done yet: the Ernst-equation solver for stationary axisymmetric spacetimes,
 lensing images, and gravitational-wave source inference.
