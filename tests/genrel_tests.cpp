@@ -12,6 +12,7 @@
 #include "genrel/batch.hpp"
 #include "genrel/cosmology.hpp"
 #include "genrel/dispatch.hpp"
+#include "genrel/fields.hpp"
 #include "genrel/initial_data.hpp"
 #include "genrel/io.hpp"
 #include "genrel/kerr.hpp"
@@ -630,6 +631,162 @@ void test_fp32_vs_fp64() {
   CHECK_CLOSE(dg, 0.0, 1e-3, "FP32 vs FP64 disk redshift, max |dg| (same disk point)");
 }
 
+// ---------------------------------------------------------------------------
+// Frame dragging, gyroscopes and tidal fields
+void test_frame_dragging() {
+  for (double a : {0.5, 0.9, 0.998}) {
+    const Kerr m{1.0, a};
+    const double rp = m.horizon_radius(), OmH = a / (rp * rp + a * a);
+    for (double th : {kPi / 2, kPi / 4}) {
+      const double q = std::sqrt(rp * rp + a * a);
+      const double x[4] = {0, q * std::sin(th) * std::cos(0.3), q * std::sin(th) * std::sin(0.3), rp * std::cos(th)};
+      char what[96];
+      std::snprintf(what, sizeof what, "ZAMO omega on the horizon = Omega_H (a=%.3f, theta=%.0f deg)", a, th * 180 / kPi);
+      CHECK_CLOSE(zamo_omega(m, x), OmH, 1e-12 * OmH, what);
+    }
+  }
+  // Far field: omega -> 2J/r^3 on the equator.
+  const Kerr m{1.0, 0.9};
+  const double r = 1e3, x[4] = {0, std::sqrt(r * r + 0.81), 0, 0};
+  CHECK_CLOSE(zamo_omega(m, x) * r * r * r / (2 * 0.9), 1.0, 2e-3, "omega -> 2J/r^3 far away (r = 1000 M)");
+}
+
+// Integrate the 12-component gyroscope system with the generic stepper.
+template <class Metric, class F>
+void gyro_loop(const Metric& m, double* y, double t_end, double rtol, F&& on_step) {
+  auto f = [&](const double* yy, double* dy) { gyro_rhs(m, yy, dy); };
+  double k1[12], y1[12], k7[12];
+  f(y, k1);
+  double h = 0.1;
+  while (y[0] < t_end) {
+    double hh = h;
+    double ydot0 = k1[0];
+    if (y[0] + hh * ydot0 > t_end) hh = (t_end - y[0]) / ydot0;  // land on t_end (dt/dtau ~ const)
+    const double err = dopri5_generic<12>(f, y, k1, hh, y1, k7, rtol, rtol * 1e-2);
+    if (!(err <= 1)) { h = hh * std::max(0.2, 0.9 * std::pow(err, -0.2)); continue; }
+    for (int i = 0; i < 12; ++i) { y[i] = y1[i]; k1[i] = k7[i]; }
+    on_step(y);
+    h = std::min(hh * std::min(5.0, 0.9 * std::pow(std::max(err, 1e-30), -0.2)), 2.0);
+    if (std::abs(y[0] - t_end) < 1e-12) break;
+  }
+}
+
+void test_geodetic_precession() {
+  const Schwarzschild m{1.0};
+  for (double r : {10.0, 30.0}) {
+    double E, L;
+    kerr::circular_EL(1, 0, r, true, E, L);
+    State s = *state_from_constants(m, E, L, 0, 1, r, kPi / 2, 0, +1, +1);
+    double y[12];
+    for (int i = 0; i < 8; ++i) y[i] = s[i];
+    // Spin along the local radial direction of the comoving frame.
+    double u[4], gi[4][4], g[4][4];
+    m.inverse(s.data(), gi);
+    m.lower(s.data(), g);
+    for (int i = 0; i < 4; ++i) { u[i] = 0; for (int j = 0; j < 4; ++j) u[i] += gi[i][j] * s[4 + j]; }
+    auto frame_angle = [&](const double* yy) {
+      double uu[4], gg[4][4], gii[4][4];
+      m.inverse(yy, gii);
+      for (int i = 0; i < 4; ++i) { uu[i] = 0; for (int j = 0; j < 4; ++j) uu[i] += gii[i][j] * yy[4 + j]; }
+      const Mat4 e = spherical_tetrad(m, yy, uu);
+      double sr = 0, sp = 0;
+      for (int i = 0; i < 4; ++i) { sr += yy[8 + i] * e[1][i]; sp += yy[8 + i] * e[3][i]; }
+      (void)gg;
+      return std::atan2(sp, sr);
+    };
+    const Mat4 e0 = spherical_tetrad(m, s.data(), u);
+    for (int i = 0; i < 4; ++i) { y[8 + i] = 0; for (int j = 0; j < 4; ++j) y[8 + i] += g[i][j] * e0[1][j]; }
+    const double ang0 = frame_angle(y);
+    const double T = 2 * kPi * std::sqrt(r * r * r);  // one orbit in coordinate time
+    gyro_loop(m, y, T, 1e-12, [](const double*) {});
+    double d = frame_angle(y) - ang0;
+    const double expect = 2 * kPi * (1 - std::sqrt(1 - 3 / r));
+    d = std::remainder(d - expect, 2 * kPi) + expect;  // compare modulo 2 pi
+    char what[96];
+    std::snprintf(what, sizeof what, "geodetic precession per orbit, r = %.0f M: 2pi[1-(1-3M/r)^(1/2)]", r);
+    CHECK_CLOSE(d, expect, 1e-7, what);
+  }
+}
+
+void test_lense_thirring() {
+  // Node of a slightly inclined circular Kerr orbit: Omega_node = Omega_phi - Omega_theta,
+  // with Omega_theta = Omega_phi (1 - 4a r^-3/2 + 3a^2 r^-2)^(1/2); -> 2J/r^3 in the weak field.
+  const double a = 0.9;
+  const Kerr m{1.0, a};
+  for (double r : {20.0, 200.0}) {
+    const double inc = 3.0 * kPi / 180;
+    auto c = kerr::constants_continued(1, a, r, 0.0, inc);
+    State s = *state_from_constants(m, c->E, c->L, c->Q, 1, r, kPi / 2, 0, +1, +1);
+    const double Omphi = 1 / (r * std::sqrt(r) + a);
+    const double Omth = Omphi * std::sqrt(1 - 4 * a / (r * std::sqrt(r)) + 3 * a * a / (r * r));
+    const double expect = Omphi - Omth;
+    // Node from the orbital angular momentum direction n = x cross v.
+    const int norb = r < 50 ? 12 : 4;
+    const double T = norb * 2 * kPi / Omth;
+    double k1[8], y1[8], k7[8];
+    geodesic_rhs(m, s.data(), k1);
+    double h = 0.5, unwrap = 0, prev = 0, sumt = 0, sumn = 0, sumtt = 0, sumtn = 0;
+    long n = 0;
+    while (s[0] < T) {
+      const double err = dopri5_step(m, s.data(), k1, h, y1, k7, 1e-13, 1e-15);
+      if (!(err <= 1)) { h *= 0.5; continue; }
+      for (int i = 0; i < 8; ++i) { s[i] = y1[i]; k1[i] = k7[i]; }
+      const double nx = s[2] * k1[3] - s[3] * k1[2], ny = s[3] * k1[1] - s[1] * k1[3];
+      double node = std::atan2(nx, -ny);
+      if (n > 0) node = prev + std::remainder(node - prev, 2 * kPi);
+      prev = node;
+      sumt += s[0]; sumn += node; sumtt += s[0] * s[0]; sumtn += s[0] * node; ++n;
+      h = std::min(h * std::min(5.0, 0.9 * std::pow(std::max(err, 1e-30), -0.2)), 0.05 * r);
+    }
+    (void)unwrap;
+    const double slope = (n * sumtn - sumt * sumn) / (n * sumtt - sumt * sumt);
+    char what[120];
+    std::snprintf(what, sizeof what, "nodal precession r = %.0f M vs Omega_phi - Omega_theta (2J/r^3 = %.3e)", r,
+                  2 * a / (r * r * r));
+    CHECK_CLOSE(slope / expect, 1.0, r < 50 ? 2e-3 : 1e-2, what);
+    if (r > 100) CHECK_CLOSE(slope / (2 * a / (r * r * r)), 1.0, 0.07, "weak field: Omega_node ~ 2J/r^3 (O(a/r^1/2) corrections)");
+  }
+}
+
+void test_tidal_fields() {
+  // Schwarzschild, static observer: E eigenvalues (-2M/r^3, M/r^3, M/r^3), B = 0.
+  const Schwarzschild ms{1.0};
+  const double r = 10, x[4] = {0, r * 0.6, r * 0.8, 0.0};
+  Mat3 E, B;
+  weyl_EB(ms, x, spherical_tetrad(ms, x), E, B);
+  double w[3], V[3][3];
+  eig3(E, w, V);
+  const double s = 1 / (r * r * r);
+  CHECK_CLOSE(w[0], -2 * s, 1e-9 * s, "Schwarzschild tidal eigenvalue -2M/r^3 (radial)");
+  CHECK_CLOSE(w[1], s, 1e-9 * s, "Schwarzschild tidal eigenvalue M/r^3");
+  CHECK_CLOSE(w[2], s, 1e-9 * s, "Schwarzschild tidal eigenvalue M/r^3");
+  CHECK_CLOSE(std::abs(V[0][0]), 1.0, 1e-9, "stretching eigenvector is radial");
+  double bmax = 0;
+  for (auto& row : B) for (double v : row) bmax = std::max(bmax, std::abs(v));
+  CHECK_CLOSE(bmax, 0.0, 1e-9 * s, "Schwarzschild B_ij = 0 for static observers");
+  // Kerr, ZAMO frame: E and B symmetric and traceless (vacuum Weyl), B non-zero (frame dragging).
+  const Kerr mk{1.0, 0.9};
+  const double xk[4] = {0, 2.1, 1.3, 1.7};
+  Mat3 Ek, Bk;
+  weyl_EB(mk, xk, spherical_tetrad(mk, xk), Ek, Bk);
+  double scale = 0, trE = 0, trB = 0, asymE = 0, asymB = 0, bnorm = 0;
+  for (int i = 0; i < 3; ++i) {
+    trE += Ek[i][i];
+    trB += Bk[i][i];
+    for (int j = 0; j < 3; ++j) {
+      scale = std::max(scale, std::abs(Ek[i][j]));
+      bnorm = std::max(bnorm, std::abs(Bk[i][j]));
+      asymE = std::max(asymE, std::abs(Ek[i][j] - Ek[j][i]));
+      asymB = std::max(asymB, std::abs(Bk[i][j] - Bk[j][i]));
+    }
+  }
+  CHECK_CLOSE(trE / scale, 0.0, 1e-8, "Kerr E_ij traceless");
+  CHECK_CLOSE(trB / scale, 0.0, 1e-8, "Kerr B_ij traceless");
+  CHECK_CLOSE(asymE / scale, 0.0, 1e-8, "Kerr E_ij symmetric");
+  CHECK_CLOSE(asymB / scale, 0.0, 1e-8, "Kerr B_ij symmetric");
+  CHECK_TRUE(bnorm > 1e-3 * scale, "Kerr frame-drag field B_ij is non-zero");
+}
+
 int main(int argc, char** argv) {
   Kokkos::ScopeGuard guard(argc, argv);
   std::map<std::string, std::function<void()>> tests = {
@@ -641,7 +798,9 @@ int main(int argc, char** argv) {
       {"kasner", test_kasner},                   {"sds", test_sds},
       {"star_tov", test_star_tov},              {"shadow_schwarzschild", test_shadow_schwarzschild},
       {"shadow_kerr", test_shadow_kerr},         {"deflection", test_deflection},
-      {"disk", test_disk_redshift_and_flux},     {"fp32_vs_fp64", test_fp32_vs_fp64}};
+      {"disk", test_disk_redshift_and_flux},     {"fp32_vs_fp64", test_fp32_vs_fp64},
+      {"frame_dragging", test_frame_dragging},   {"geodetic", test_geodetic_precession},
+      {"lense_thirring", test_lense_thirring},   {"tidal", test_tidal_fields}};
   for (int i = 1; i < argc; ++i) {
     if (argv[i][0] == '-') continue;  // Kokkos options
     auto it = tests.find(argv[i]);
