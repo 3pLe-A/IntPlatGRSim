@@ -36,7 +36,7 @@ std::string read_attr_str(hid_t obj, const char* name) {
   if (H5Aexists(obj, name) <= 0) return "";
   hid_t a = H5Aopen(obj, name, H5P_DEFAULT);
   hid_t ft = H5Aget_type(a);
-  size_t n = H5Tget_size(ft);
+  size_t n = H5Tget_size(ft) + 1;  // +1: null-padded strings (e.g. from h5py) need room for a terminator
   hid_t t = H5Tcopy(H5T_C_S1);
   H5Tset_size(t, n);
   std::string s(n, '\0');
@@ -129,6 +129,7 @@ void write_trajectories(const std::string& path, const TrajectoryFile& f,
           for (int c = 0; c < 3; ++c) vv[3 * k + c] = t.vectors[k][c];
         write_matrix(g, "vector", vv, t.vectors.size(), 3);
       }
+      if (!t.radius.empty()) write_matrix(g, "radius", t.radius, t.radius.size(), 1);
       H5Gclose(g);
     }
     return 0;
@@ -225,6 +226,7 @@ TrajectoryFile read_trajectories(const std::string& path) {
       for (int c = 0; c < 8; ++c) t.samples[k][c] = buf[k * 8 + c];
     H5Sclose(sp);
     H5Dclose(d);
+    t.radius = read_vector(g, "radius");
     const auto vv = read_vector(g, "vector");
     for (size_t k = 0; k + 2 < vv.size(); k += 3) t.vectors.push_back({vv[k], vv[k + 1], vv[k + 2]});
     H5Gclose(g);
@@ -243,6 +245,42 @@ TrajectoryFile read_trajectories(const std::string& path) {
     S.isco_pro = read_attr_num<double>(sg, "isco_pro", H5T_NATIVE_DOUBLE);
     S.isco_retro = read_attr_num<double>(sg, "isco_retro", H5T_NATIVE_DOUBLE);
     H5Gclose(sg);
+  }
+  if (H5Lexists(file, "strain_modes", H5P_DEFAULT) > 0) {
+    hid_t sg = H5Gopen2(file, "strain_modes", H5P_DEFAULT);
+    StrainModes& M = f.strain;
+    M.t = read_vector(sg, "t");
+    const auto lm = read_vector(sg, "lm"), re = read_vector(sg, "re"), im = read_vector(sg, "im");
+    const size_t k = lm.size() / 2, n = M.t.size();
+    for (size_t i = 0; i < k; ++i) {
+      M.l.push_back(int(lm[2 * i]));
+      M.m.push_back(int(lm[2 * i + 1]));
+      M.re.emplace_back(re.begin() + i * n, re.begin() + (i + 1) * n);
+      M.im.emplace_back(im.begin() + i * n, im.begin() + (i + 1) * n);
+    }
+    M.ylm_eq = read_vector(sg, "ylm_eq");
+    M.r_max = read_attr_num<double>(sg, "r_max", H5T_NATIVE_DOUBLE);
+    H5Gclose(sg);
+  }
+  if (H5Lexists(file, "inset", H5P_DEFAULT) > 0) {
+    hid_t ig = H5Gopen2(file, "inset", H5P_DEFAULT);
+    f.inset.t = read_vector(ig, "t");
+    f.inset.data = read_vector(ig, "data");
+    f.inset.model = read_vector(ig, "model");
+    f.inset.t_unit = read_attr_num<double>(ig, "t_unit", H5T_NATIVE_DOUBLE);
+    f.inset.t_ref = read_attr_num<double>(ig, "t_ref", H5T_NATIVE_DOUBLE);
+    f.inset.label = read_attr_str(ig, "label");
+    const auto cv = read_vector(ig, "curves");
+    const size_t n = f.inset.t.size();
+    for (size_t k = 0; n && k + 1 <= cv.size() / n; ++k) f.inset.curves.emplace_back(cv.begin() + k * n, cv.begin() + (k + 1) * n);
+    std::string names = read_attr_str(ig, "curve_names");
+    for (size_t pos = 0; !names.empty();) {
+      const size_t sc = names.find(';', pos);
+      f.inset.curve_names.push_back(names.substr(pos, sc == std::string::npos ? std::string::npos : sc - pos));
+      if (sc == std::string::npos) break;
+      pos = sc + 1;
+    }
+    H5Gclose(ig);
   }
   H5Fclose(file);
   return f;

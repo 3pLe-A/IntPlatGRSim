@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Bilby/dynesty PE on a GWOSC event with the relative-binning likelihood.
+
+    python gw_bilby_event.py EVENT APPROXIMANT JIM_SAMPLES.npz [mc_min mc_max dl_max]
+
+The relative-binning fiducial point is the maximum-posterior-density region of the
+jim run (its median), so the two samplers are independent apart from that seed.
+"""
+import json
+import os
+import sys
+import time
+
+import numpy as np
+
+sys.path.insert(0, os.path.expanduser("~/genrel/python"))
+from genrel.gw import data, pe  # noqa: E402
+
+ev, appx, jim_npz = sys.argv[1], sys.argv[2], sys.argv[3]
+mc = (float(sys.argv[4]), float(sys.argv[5])) if len(sys.argv) > 5 else (20.0, 40.0)
+dlmax = float(sys.argv[6]) if len(sys.argv) > 6 else 2000.0
+gps, d = data.fetch(ev, ("H1", "L1"), before=8, after=4, psd_span=136)
+strain = {k: v[0] for k, v in d.items()}
+psds = {k: data.psd_welch(v[1]) for k, v in d.items()}
+s = np.load(jim_npz)
+med = {k: float(np.median(s[k])) for k in s.files}
+fid = {"chirp_mass": med["M_c"], "mass_ratio": med["q"], "a_1": abs(med.get("s1_z", 0.1)) + 1e-3,
+       "a_2": abs(med.get("s2_z", 0.1)) + 1e-3, "tilt_1": 0.0 if med.get("s1_z", 0) >= 0 else np.pi,
+       "tilt_2": 0.0 if med.get("s2_z", 0) >= 0 else np.pi, "phi_12": 0.0, "phi_jl": 0.0,
+       "luminosity_distance": med["d_L"], "theta_jn": med["iota"], "psi": med["psi"], "phase": med["phase_c"],
+       "ra": med["ra"], "dec": med["dec"], "geocent_time": gps + med["t_c"]}
+out = os.path.expanduser(f"~/genrel-data/runs/{ev}_bilby_{appx}")
+res, wall = pe.run_bilby(gps, strain, psds, out, approximant=appx, fiducial=fid, nlive=1000, npool=22, mc=mc,
+                         dl_max=dlmax, label=f"{ev}_{appx}")
+post = res.posterior
+summ = {"event": ev, "approximant": appx, "wall_s": wall, "n": len(post), "log_evidence": float(res.log_evidence)}
+for k in ("chirp_mass", "mass_ratio", "chi_eff", "chi_p", "luminosity_distance", "ra", "dec", "theta_jn"):
+    if k in post:
+        summ[k] = [float(v) for v in pe.summary(post[k].values)]
+json.dump(summ, open(out + "/summary.json", "w"), indent=1)
+print(json.dumps(summ))

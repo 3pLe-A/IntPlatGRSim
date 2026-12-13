@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Ground-based detector network: antenna patterns, light-travel delays, PSDs,
+coloured Gaussian noise and SNRs.  Uses LAL (GPL-2+) for detector geometry and
+the T1800545 O4 design sensitivity curves."""
+from __future__ import annotations
+
+import numpy as np
+import lal
+import lalsimulation as lalsim
+
+DETECTORS = {
+    "H1": lal.LHO_4K_DETECTOR,
+    "L1": lal.LLO_4K_DETECTOR,
+    "V1": lal.VIRGO_DETECTOR,
+    "K1": lal.KAGRA_DETECTOR,
+}
+
+# O4 design sensitivities (LIGO-T1800545): aLIGO 160-190 Mpc, AdV O4, KAGRA 80 Mpc.
+PSD_FUNCS = {
+    "H1": lalsim.SimNoisePSDaLIGO175MpcT1800545,
+    "L1": lalsim.SimNoisePSDaLIGO175MpcT1800545,
+    "V1": lalsim.SimNoisePSDAdVO4T1800545,
+    "K1": lalsim.SimNoisePSDKAGRA80MpcT1800545,
+}
+
+
+def detector(name):
+    return lal.CachedDetectors[DETECTORS[name]]
+
+
+def antenna(name, ra, dec, psi, gps):
+    """(F+, Fx) from LAL."""
+    gmst = lal.GreenwichMeanSiderealTime(gps)
+    return lal.ComputeDetAMResponse(detector(name).response, ra, dec, psi, gmst)
+
+
+def antenna_independent(name, ra, dec, psi, gps):
+    """(F+, Fx) from the arm directions only: D = (x x - y y)/2, F_A = D : e_A.
+    An independent check of the LAL response tensor."""
+    d = detector(name).frDetector
+    lat, lon = d.vertexLatitudeRadians, d.vertexLongitudeRadians
+    # local east/north/up at the vertex
+    e = np.array([-np.sin(lon), np.cos(lon), 0.0])
+    n = np.array([-np.sin(lat) * np.cos(lon), -np.sin(lat) * np.sin(lon), np.cos(lat)])
+    u = np.array([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)])
+
+    def arm(az, alt):  # azimuth measured from north towards east
+        return np.cos(alt) * (np.sin(az) * e + np.cos(az) * n) + np.sin(alt) * u
+
+    x = arm(d.xArmAzimuthRadians, d.xArmAltitudeRadians)
+    y = arm(d.yArmAzimuthRadians, d.yArmAltitudeRadians)
+    D = 0.5 * (np.outer(x, x) - np.outer(y, y))
+    gmst = lal.GreenwichMeanSiderealTime(gps)
+    gha = gmst - ra  # Greenwich hour angle; wave-frame axes as in XLALComputeDetAMResponse
+    cp, sp, cg, sg, cd, sd = np.cos(psi), np.sin(psi), np.cos(gha), np.sin(gha), np.cos(dec), np.sin(dec)
+    X = np.array([-cp * sg - sp * cg * sd, -cp * cg + sp * sg * sd, sp * cd])
+    Y = np.array([sp * sg - cp * cg * sd, sp * cg + cp * sg * sd, cp * cd])
+    ep = np.outer(X, X) - np.outer(Y, Y)
+    ec = np.outer(X, Y) + np.outer(Y, X)
+    return float(np.sum(D * ep)), float(np.sum(D * ec))
+
+
+def delay(name, ra, dec, gps):
+    """Arrival time at the detector minus arrival at the geocentre (s)."""
+    return lal.TimeDelayFromEarthCenter(detector(name).location, ra, dec, gps)
+
+
+_PSD_CACHE = {}
+
+
+def _psd_table(name, df=0.0625, fmax=4096.0, flow=5.0):
+    """The T1800545 curves fill a whole REAL8FrequencySeries; cache one fine table."""
+    if name not in _PSD_CACHE:
+        n = int(fmax / df) + 1
+        series = lal.CreateREAL8FrequencySeries(name, 0, 0.0, df, lal.DimensionlessUnit, n)
+        PSD_FUNCS[name](series, flow)
+        f = np.arange(n) * df
+        v = series.data.data.copy()
+        v[(f < flow) | (v <= 0)] = np.inf
+        _PSD_CACHE[name] = (f, v)
+    return _PSD_CACHE[name]
+
+
+def psd(name, f):
+    f = np.atleast_1d(np.asarray(f, float))
+    ft, vt = _psd_table(name)
+    out = np.full(f.shape, np.inf)
+    ok = (f > 5.0) & (f <= ft[-1])
+    fin = np.isfinite(vt)
+    out[ok] = np.exp(np.interp(f[ok], ft[fin], np.log(vt[fin])))
+    return out
+
+
+def colored_noise(name, duration, srate, seed=None):
+    """Stationary Gaussian noise with the detector's design PSD (time domain)."""
+    rng = np.random.default_rng(seed)
+    n = int(duration * srate)
+    f = np.fft.rfftfreq(n, 1 / srate)
+    S = psd(name, f)
+    S[~np.isfinite(S)] = 0.0
+    df = f[1] - f[0]
+    amp = np.sqrt(S / (4 * df))
+    nf = amp * (rng.normal(size=f.size) + 1j * rng.normal(size=f.size))
+    nf[0] = 0
+    return np.fft.irfft(nf, n) * srate
+
+
+def inner(a_f, b_f, S, df, fmin=20.0, f=None):
+    """Noise-weighted inner product 4 Re sum a b* / S df on one-sided spectra."""
+    m = (f >= fmin) & np.isfinite(S) & (S > 0)
+    return 4 * df * np.real(np.sum(a_f[m] * np.conj(b_f[m]) / S[m]))
+
+
+def optimal_snr(h_t, srate, name, fmin=20.0):
+    n = len(h_t)
+    f = np.fft.rfftfreq(n, 1 / srate)
+    hf = np.fft.rfft(h_t) / srate
+    return np.sqrt(inner(hf, hf, psd(name, f), f[1] - f[0], fmin, f))
+
+
+def matched_filter_snr(data_t, template_t, srate, name, fmin=20.0):
+    """Peak matched-filter SNR over time and phase (template normalised)."""
+    n = len(data_t)
+    f = np.fft.rfftfreq(n, 1 / srate)
+    S = psd(name, f)
+    m = (f >= fmin) & np.isfinite(S)
+    d, h = np.fft.rfft(data_t) / srate, np.fft.rfft(template_t, n) / srate
+    df = f[1] - f[0]
+    sig = np.sqrt(inner(h, h, S, df, fmin, f))
+    # complex SNR time series: positive frequencies only, inverse FFT over the full length
+    Z = np.zeros(n, complex)
+    Z[: f.size][m] = d[m] * np.conj(h[m]) / S[m]
+    z = 4 * df * np.fft.ifft(Z) * n
+    return float(np.max(np.abs(z)) / sig)

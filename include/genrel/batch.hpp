@@ -18,6 +18,7 @@ struct Trajectory {
   int equatorial_crossings = 0;
   std::vector<State> samples;
   std::vector<std::array<double, 3>> vectors;  // optional per-sample vector (e.g. gyroscope spin)
+  std::vector<double> radius;                  // optional per-sample body radius (drawn as a sphere)
 };
 
 struct BatchInput {

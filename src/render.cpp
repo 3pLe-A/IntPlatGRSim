@@ -226,6 +226,39 @@ struct Profile {
   }
 };
 
+// Shaded sphere (a black-hole horizon) with depth test.
+void draw_sphere(Image& im, const Camera& cam, V3 c, double R, Color tint) {
+  double sx, sy, sz;
+  if (!cam.project(c, sx, sy, sz)) return;
+  const double pr = cam.f * R / sz;
+  const int x0 = int(sx - pr - 2), x1 = int(sx + pr + 2), y0 = int(sy - pr - 2), y1 = int(sy + pr + 2);
+  for (int j = y0; j <= y1; ++j)
+    for (int i = x0; i <= x1; ++i) {
+      if (i < 0 || j < 0 || i >= im.w || j >= im.h) continue;
+      const double dx = (i + 0.5 - sx) / pr, dy = (j + 0.5 - sy) / pr, d2 = dx * dx + dy * dy;
+      if (d2 > 1.0) continue;
+      const double nz = std::sqrt(1 - d2), rim = std::pow(1 - nz, 2.5);
+      const double lamb = std::max(0.0, -0.4 * dx - 0.5 * dy + 0.75 * nz);
+      const Color col{float(0.02 + 0.06 * lamb + tint.r * 0.55 * rim), float(0.02 + 0.05 * lamb + tint.g * 0.55 * rim),
+                      float(0.03 + 0.08 * lamb + tint.b * 0.55 * rim)};
+      const size_t idx = size_t(j) * im.w + i;
+      const float z = float(sz - R * nz);
+      if (z < im.depth[idx]) {
+        im.px[idx] = mix(im.px[idx], col, float(std::min(1.0, (1 - d2) * pr)));  // soft edge
+        im.depth[idx] = z;
+      }
+    }
+}
+
+void line2(Image& im, double x0, double y0, double x1, double y1, Color c, float a, double w = 0.8) {
+  const double len = std::hypot(x1 - x0, y1 - y0);
+  const int n = std::max(1, int(len / 0.5));
+  for (int k = 0; k <= n; ++k) {
+    const double s = double(k) / n;
+    splat(im, x0 + s * (x1 - x0), y0 + s * (y1 - y0), 0, w, c, a);
+  }
+}
+
 Profile make_profile(const std::vector<double>& th, const std::vector<double>& d) {
   Profile p;
   p.th = th;
@@ -258,6 +291,7 @@ struct Path {
   std::vector<double> t;
   std::vector<V3> p;
   std::vector<V3> vec;  // optional arrows (unit vectors)
+  std::vector<double> rad;  // optional body radius per sample
   int status = 0;
   double mu2 = 1;
   std::string label;
@@ -308,6 +342,16 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
   double tmax_abs = 0;
   for (double v : SP.tendicity) tmax_abs = std::max(tmax_abs, std::abs(v));
   const Profile tprof = SP.tendicity.empty() ? Profile{} : make_profile(SP.theta, SP.tendicity);
+  const StrainModes& SM = f.strain;
+  const bool strain_on = !SM.empty() && SM.ylm_eq.size() == SM.l.size();
+  double strain_amp = 1e-300;  // max |h+| on the equator, for the colour scale
+  if (strain_on)
+    for (size_t k = 0; k < SM.t.size(); k += 4) {
+      double hp = 0;
+      for (size_t q = 0; q < SM.l.size(); ++q) hp += SM.ylm_eq[q] * SM.re[q][k];
+      strain_amp = std::max(strain_amp, std::abs(hp));
+    }
+  strain_amp *= 0.6;
   std::unique_ptr<cosmo::Background> bg;
   if (flrw) bg = std::make_unique<cosmo::Background>(ms.cosmo);
 
@@ -337,6 +381,7 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
       P.t.push_back(s[0]);
       P.p.push_back(display(s));
       if (k < tr.vectors.size()) P.vec.push_back(V3{tr.vectors[k][0], tr.vectors[k][1], tr.vectors[k][2]});
+      if (k < tr.radius.size()) P.rad.push_back(tr.radius[k]);
       auto_extent = std::max(auto_extent, std::sqrt(dot(P.p.back(), P.p.back())));
     }
     if (!P.t.empty()) {
@@ -418,6 +463,34 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
               c = mix(c, Color{0.95f, 0.45f, 0.15f}, float(0.10 + 0.35 * rim));
             }
           }
+          if (strain_on) {  // far-zone strain h+ on the orbital plane z = 0, h = sum h_lm(t - r) -2Y_lm(pi/2, phi)
+            if (std::abs(d.z) > 1e-9) {
+              const double tp = -cam.pos.z / d.z;
+              if (tp > 0) {
+                const V3 p = cam.pos + tp * d;
+                const double R = std::sqrt(p.x * p.x + p.y * p.y);
+                if (R < SM.r_max && R > 0.5) {
+                  const double tr = tnow - R;
+                  const double u = (tr - SM.t.front()) / (SM.t.back() - SM.t.front()) * (SM.t.size() - 1);
+                  if (u >= 0 && u < SM.t.size() - 1) {
+                    const size_t k = size_t(u);
+                    const double w = u - k, ph = std::atan2(p.y, p.x);
+                    double hp = 0;
+                    for (size_t q = 0; q < SM.l.size(); ++q) {
+                      const double re = SM.re[q][k] * (1 - w) + SM.re[q][k + 1] * w;
+                      const double imv = SM.im[q][k] * (1 - w) + SM.im[q][k + 1] * w;
+                      const double cm = std::cos(SM.m[q] * ph), sm = std::sin(SM.m[q] * ph);
+                      hp += SM.ylm_eq[q] * (re * cm - imv * sm);  // Re[h_lm e^{i m phi}] Y_lm(pi/2,0)
+                    }
+                    const double v = std::clamp(hp / strain_amp, -1.0, 1.0);
+                    const double fade = std::min(1.0, (SM.r_max - R) / (0.15 * SM.r_max));
+                    const Color sc = v > 0 ? Color{1.0f, 0.55f, 0.15f} : Color{0.2f, 0.55f, 1.0f};
+                    c = mix(c, sc, float(0.75 * std::pow(std::abs(v), 0.8) * fade));
+                  }
+                }
+              }
+            }
+          }
           if (star) {  // translucent stellar surface r = R (particles pass through it)
             const double b = dot(cam.pos, d), cc = dot(cam.pos, cam.pos) - ms.R * ms.R, disc = b * b - cc;
             if (disc > 0) {
@@ -486,7 +559,11 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
       V3 head;
       if (path_at(P, tnow, head, cursor[i])) {
         if (visible < P.t.size()) line3(im, cam, P.p[visible], head, width, col, faint ? 0.5f : 1.0f);
-        if (!P.vec.empty()) {  // arrow for the per-sample vector (e.g. gyroscope spin)
+        if (!P.rad.empty() && tnow <= P.t.back() + 1e-9) {  // black-hole horizon as a sphere
+          const double R = P.rad[std::min(cursor[i], P.rad.size() - 1)];
+          if (R > 0) draw_sphere(im, cam, head, R, col);
+        }
+        if (!P.vec.empty() && tnow <= P.t.back() + 1e-9) {  // arrow for the per-sample vector (e.g. spin)
           size_t kv = std::min(cursor[i], P.vec.size() - 1);
           const V3 v = P.vec[kv];
           const double L = 0.12 * extent;
@@ -536,6 +613,10 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
     else if (star)
       std::snprintf(buf, sizeof buf, "CONSTANT-DENSITY STAR  M = %.2f  R = %.2f M  (2M/R = %.2f)   INTERIOR + EXTERIOR SCHWARZSCHILD", M,
                     ms.R, 2 * M / ms.R);
+    else if (f.scenario == "gw_reconstruction")
+      std::snprintf(buf, sizeof buf,
+                    "EOB (SEOBNRV5PHM) TWO-BODY RECONSTRUCTION - NOT A NUMERICAL-RELATIVITY EVOLUTION.  PLANE: R H+ = "
+                    "SUM R H_LM(T-R) Y_LM, UNITS OF M");
     else
       std::snprintf(buf, sizeof buf, "%s  M = %.2f", mn.c_str(), M);
     draw_text(im, 24, 46, buf, 1, dim);
@@ -596,6 +677,33 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
         std::snprintf(buf, sizeof buf, "%d %s   CAPTURED: %d   ESCAPED: %d", ntr,
                       nphot == 0 ? "PARTICLES" : (nmass == 0 ? "PHOTONS" : "PARTICLES AND PHOTONS"), captured, escaped);
       draw_text(im, 24, H - 36, buf, 2, white);
+    }
+    if (!f.inset.empty()) {  // detector data inset with a synchronised time cursor
+      const Inset& I = f.inset;
+      const int bw = 470, bh = 150, bx = W - bw - 20, by = H - bh - 34;
+      for (int j = by; j < by + bh; ++j)
+        for (int i = bx; i < bx + bw; ++i) im.blend(i, j, Color{0.0f, 0.0f, 0.0f}, 0.55f);
+      double ymax = 1e-300;
+      for (double v : I.data) ymax = std::max(ymax, std::abs(v));
+      for (double v : I.model) ymax = std::max(ymax, std::abs(v));
+      for (auto& cv : I.curves) for (double v : cv) ymax = std::max(ymax, std::abs(v));
+      const double t0 = I.t.front(), t1 = I.t.back();
+      auto X = [&](double t) { return bx + 6 + (bw - 12) * (t - t0) / (t1 - t0); };
+      auto Y = [&](double v) { return by + bh / 2.0 - (bh / 2.0 - 8) * v / ymax; };
+      const Color cc[4] = {{0.4f, 0.75f, 1.0f}, {1.0f, 0.6f, 0.25f}, {0.5f, 1.0f, 0.55f}, {1.0f, 0.45f, 0.75f}};
+      for (size_t q = 0; q < I.curves.size(); ++q) {
+        for (size_t k = 1; k < I.t.size(); ++k)
+          line2(im, X(I.t[k - 1]), Y(I.curves[q][k - 1]), X(I.t[k]), Y(I.curves[q][k]), cc[q % 4], 0.85f, 0.7);
+        if (q < I.curve_names.size()) draw_text(im, bx + 8 + int(q) * 115, by + 6, I.curve_names[q], 1, cc[q % 4]);
+      }
+      for (size_t k = 1; k < I.t.size() && !I.data.empty(); ++k) {
+        line2(im, X(I.t[k - 1]), Y(I.data[k - 1]), X(I.t[k]), Y(I.data[k]), Color{0.75f, 0.78f, 0.85f}, 0.55f, 0.6);
+        if (!I.model.empty())
+          line2(im, X(I.t[k - 1]), Y(I.model[k - 1]), X(I.t[k]), Y(I.model[k]), Color{1.0f, 0.6f, 0.2f}, 0.9f, 0.8);
+      }
+      const double tc = I.t_ref + tnow * I.t_unit;
+      if (tc >= t0 && tc <= t1) line2(im, X(tc), by + 4, X(tc), by + bh - 4, Color{1, 1, 1}, 0.8f, 0.6);
+      draw_text(im, bx + 6, by - 12, I.label, 1, dim);
     }
     draw_text(im, W - text_width("GENREL", 1) - 24, H - 20, "GENREL", 1, dim, 0.7f);
 
