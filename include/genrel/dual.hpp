@@ -5,6 +5,7 @@
 // g^{mu nu} exactly (to round-off), so no Christoffel symbols are hand-coded.
 #pragma once
 #include <Kokkos_Core.hpp>
+#include <type_traits>
 
 namespace genrel {
 
@@ -54,29 +55,33 @@ GENREL_DUAL_T operator/(const Dual<T, N>& a, const Dual<T, N>& b) {
   for (int i = 0; i < N; ++i) r.d[i] = (a.d[i] - r.v * b.d[i]) * inv;
   return r;
 }
-// Mixed scalar operations (avoid building a full Dual for constants).
-GENREL_DUAL_T operator+(const Dual<T, N>& a, T b) { Dual<T, N> r = a; r.v += b; return r; }
-GENREL_DUAL_T operator+(T b, const Dual<T, N>& a) { Dual<T, N> r = a; r.v += b; return r; }
-GENREL_DUAL_T operator-(const Dual<T, N>& a, T b) { Dual<T, N> r = a; r.v -= b; return r; }
-GENREL_DUAL_T operator-(T b, const Dual<T, N>& a) {
-  Dual<T, N> r(b - a.v);
+// Mixed scalar operations with any arithmetic scalar (e.g. double constants in
+// float metrics); the scalar is converted to the dual's value type.
+#define GENREL_DUAL_S \
+  template <class T, int N, class U, std::enable_if_t<std::is_arithmetic_v<U>, int> = 0> KOKKOS_INLINE_FUNCTION Dual<T, N>
+GENREL_DUAL_S operator+(const Dual<T, N>& a, U b) { Dual<T, N> r = a; r.v += T(b); return r; }
+GENREL_DUAL_S operator+(U b, const Dual<T, N>& a) { Dual<T, N> r = a; r.v += T(b); return r; }
+GENREL_DUAL_S operator-(const Dual<T, N>& a, U b) { Dual<T, N> r = a; r.v -= T(b); return r; }
+GENREL_DUAL_S operator-(U b, const Dual<T, N>& a) {
+  Dual<T, N> r(T(b) - a.v);
   for (int i = 0; i < N; ++i) r.d[i] = -a.d[i];
   return r;
 }
-GENREL_DUAL_T operator*(const Dual<T, N>& a, T b) {
-  Dual<T, N> r(a.v * b);
-  for (int i = 0; i < N; ++i) r.d[i] = a.d[i] * b;
+GENREL_DUAL_S operator*(const Dual<T, N>& a, U b) {
+  Dual<T, N> r(a.v * T(b));
+  for (int i = 0; i < N; ++i) r.d[i] = a.d[i] * T(b);
   return r;
 }
-GENREL_DUAL_T operator*(T b, const Dual<T, N>& a) { return a * b; }
-GENREL_DUAL_T operator/(const Dual<T, N>& a, T b) { return a * (T(1) / b); }
-GENREL_DUAL_T operator/(T b, const Dual<T, N>& a) {
+GENREL_DUAL_S operator*(U b, const Dual<T, N>& a) { return a * b; }
+GENREL_DUAL_S operator/(const Dual<T, N>& a, U b) { return a * (T(1) / T(b)); }
+GENREL_DUAL_S operator/(U b, const Dual<T, N>& a) {
   const T inv = T(1) / a.v;
-  Dual<T, N> r(b * inv);
+  Dual<T, N> r(T(b) * inv);
   const T s = -r.v * inv;
   for (int i = 0; i < N; ++i) r.d[i] = s * a.d[i];
   return r;
 }
+#undef GENREL_DUAL_S
 GENREL_DUAL_T sqrt(const Dual<T, N>& a) {
   const T s = Kokkos::sqrt(a.v);
   Dual<T, N> r(s);
@@ -96,8 +101,9 @@ GENREL_DUAL_T log(const Dual<T, N>& a) {
   for (int i = 0; i < N; ++i) r.d[i] = inv * a.d[i];
   return r;
 }
-template <class T, int N>
-KOKKOS_INLINE_FUNCTION Dual<T, N> pow(const Dual<T, N>& a, T p) {  // a > 0
+template <class T, int N, class P>
+KOKKOS_INLINE_FUNCTION Dual<T, N> pow(const Dual<T, N>& a, P pp) {  // a > 0
+  const T p = T(pp);
   const T v = Kokkos::pow(a.v, p);
   Dual<T, N> r(v);
   const T dv = p * v / a.v;
@@ -108,21 +114,26 @@ KOKKOS_INLINE_FUNCTION Dual<T, N> pow(const Dual<T, N>& a, T p) {  // a > 0
 
 // Scalar-generic helpers used by metric templates.
 KOKKOS_INLINE_FUNCTION double gsqrt(double x) { return Kokkos::sqrt(x); }
+KOKKOS_INLINE_FUNCTION float gsqrt(float x) { return Kokkos::sqrt(x); }
 template <class T, int N>
 KOKKOS_INLINE_FUNCTION Dual<T, N> gsqrt(const Dual<T, N>& x) { return sqrt(x); }
 
 KOKKOS_INLINE_FUNCTION double gpow(double x, double p) { return Kokkos::pow(x, p); }
+KOKKOS_INLINE_FUNCTION float gpow(float x, double p) { return Kokkos::pow(x, float(p)); }
 template <class T, int N>
-KOKKOS_INLINE_FUNCTION Dual<T, N> gpow(const Dual<T, N>& x, T p) { return pow(x, p); }
+KOKKOS_INLINE_FUNCTION Dual<T, N> gpow(const Dual<T, N>& x, double p) { return pow(x, p); }
 
 KOKKOS_INLINE_FUNCTION double gexp(double x) { return Kokkos::exp(x); }
+KOKKOS_INLINE_FUNCTION float gexp(float x) { return Kokkos::exp(x); }
 template <class T, int N>
 KOKKOS_INLINE_FUNCTION Dual<T, N> gexp(const Dual<T, N>& x) { return exp(x); }
 KOKKOS_INLINE_FUNCTION double glog(double x) { return Kokkos::log(x); }
+KOKKOS_INLINE_FUNCTION float glog(float x) { return Kokkos::log(x); }
 template <class T, int N>
 KOKKOS_INLINE_FUNCTION Dual<T, N> glog(const Dual<T, N>& x) { return log(x); }
 
 KOKKOS_INLINE_FUNCTION double value(double x) { return x; }
+KOKKOS_INLINE_FUNCTION float value(float x) { return x; }
 template <class T, int N>
 KOKKOS_INLINE_FUNCTION T value(const Dual<T, N>& x) { return x.v; }
 

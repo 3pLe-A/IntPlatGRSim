@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <string>
@@ -15,6 +16,7 @@
 #include "genrel/io.hpp"
 #include "genrel/kerr.hpp"
 #include "genrel/metrics.hpp"
+#include "genrel/raytrace.hpp"
 #include "../src/scenarios.hpp"
 
 using namespace genrel;
@@ -424,6 +426,210 @@ void test_star_tov() {
   CHECK_CLOSE(dH, 0.0, 1e-9, "mass shell through the star, 200 M");
 }
 
+// ---------------------------------------------------------------------------
+// Ray tracing
+// Classify the single ray leaving the camera at angle `ang` (radians) to the
+// line of sight, in the camera's horizontal plane (positive = image right).
+static int g_failed_rays = 0;
+static int shoot(const MetricSpec& ms, const CameraSpec& base, double ang) {
+  // Two-pixel camera whose pixel centres sit at physical angles -ang and +ang
+  // from the line of sight in the observer's own orthonormal frame.
+  CameraSpec c = base;
+  c.width = 2;
+  c.height = 1;
+  c.fov_deg = 2 * std::atan(2 * std::tan(std::abs(ang))) * 180 / kPi;
+  SceneSpec sc;
+  sc.disk = false;
+  sc.fp32 = false;
+  sc.rtol = 1e-11;
+  sc.max_steps = 6000000;  // near-extremal photon orbits are only marginally unstable
+  const int cl = raytrace(ms, c, sc).cls[ang > 0 ? 1 : 0];
+  if (cl == kPixFailed) ++g_failed_rays;
+  return cl;
+}
+// Bisection for the shadow edge between angles lo (captured) and hi (escapes).
+static double edge(const MetricSpec& ms, const CameraSpec& c, double lo, double hi) {
+  for (int it = 0; it < 36; ++it) {
+    const double mid = 0.5 * (lo + hi);
+    (shoot(ms, c, mid) == kPixHorizon ? lo : hi) = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
+void test_shadow_schwarzschild() {
+  MetricSpec ms;
+  ms.name = "schwarzschild";
+  for (double r : {20.0, 1000.0}) {
+    const CameraSpec c = camera_at(ms, r, 90, 0, 1, 1, 1);
+    const double a = edge(ms, c, 1e-9, 1.4);
+    const double exact = std::asin(std::sqrt(27.0) / r * std::sqrt(1 - 2 / r));
+    char what[96];
+    std::snprintf(what, sizeof what, "shadow angular radius, static observer r = %.0f M", r);
+    CHECK_CLOSE(a, exact, 1e-7 * exact, what);
+  }
+}
+
+// Bardeen (1973) critical curve: beta^2(r) = eta + a^2 cos^2 - xi^2 cot^2 = 0 on the horizontal axis.
+static std::vector<double> bardeen_edges(double a, double inc) {
+  auto xi = [&](double r) { return (r * r * (3 - r) - a * a * (r + 1)) / (a * (r - 1)); };
+  auto eta = [&](double r) { return r * r * r * (4 * a * a - r * (r - 3) * (r - 3)) / (a * a * (r - 1) * (r - 1)); };
+  const double c = std::cos(inc), s = std::sin(inc);
+  auto beta2 = [&](double r) { return eta(r) + a * a * c * c - xi(r) * xi(r) * c * c / (s * s); };
+  const double r1 = kerr::photon_orbit(1, a, true), r2 = kerr::photon_orbit(1, a, false);
+  std::vector<double> roots;
+  const int N = 4000;
+  double prev = beta2(r1 + 1e-9);
+  for (int k = 1; k <= N; ++k) {
+    const double r = r1 + (r2 - r1) * k / N, cur = beta2(r);
+    if ((prev < 0) != (cur < 0) || cur == 0) {
+      double lo = r1 + (r2 - r1) * (k - 1) / N, hi = r;
+      for (int it = 0; it < 80; ++it) {
+        const double mid = 0.5 * (lo + hi);
+        ((beta2(mid) < 0) == (beta2(lo) < 0) ? lo : hi) = mid;
+      }
+      roots.push_back(-xi(0.5 * (lo + hi)) / s);
+    }
+    prev = cur;
+  }
+  if (std::abs(c) < 1e-12) roots = {-xi(r1) / s, -xi(r2) / s};  // edge-on: circular photon orbits
+  std::sort(roots.begin(), roots.end());
+  return roots;
+}
+
+void test_shadow_kerr() {
+  const double robs = 1e5;
+  for (double a : {0.5, 0.9, 0.998})
+    for (double incd : {90.0, 60.0, 17.0}) {
+      MetricSpec ms;
+      ms.name = "kerr";
+      ms.a = a;
+      const CameraSpec c = camera_at(ms, robs, incd, 0, 1, 1, 1);
+      const auto ref = bardeen_edges(a, incd * kPi / 180);
+      if (ref.size() != 2) {
+        CHECK_TRUE(false, "Bardeen curve has two edges on the horizontal axis");
+        continue;
+      }
+      g_failed_rays = 0;
+      const double left = edge(ms, c, -1e-9, -1e-3), right = edge(ms, c, 1e-9, 1e-3);
+      if (g_failed_rays) std::printf("  note: %d rays hit the step limit\n", g_failed_rays);
+      // Celestial coordinate alpha = r_obs sin(angle) for a distant static observer.
+      const double aL = robs * std::sin(left), aR = robs * std::sin(right);
+      char what[120];
+      std::snprintf(what, sizeof what, "a=%.3f i=%2.0f deg: left edge alpha (Bardeen %.4f)", a, incd, ref[0]);
+      CHECK_CLOSE(aL, ref[0], 3e-4 * std::abs(ref[0]) + 2e-4, what);
+      std::snprintf(what, sizeof what, "a=%.3f i=%2.0f deg: right edge alpha (Bardeen %.4f)", a, incd, ref[1]);
+      CHECK_CLOSE(aR, ref[1], 3e-4 * std::abs(ref[1]) + 2e-4, what);
+    }
+}
+
+void test_deflection() {
+  const Schwarzschild m{1.0};
+  for (double b : {500.0, 2000.0}) {
+    const double L = 2e6;
+    const double x[3] = {-L, b, 0}, v[3] = {1, 0, 0};
+    BatchInput in;
+    in.add(*state_from_velocity(m, x, v, 0), "ray", 0);
+    IntegratorConfig cfg;
+    cfg.t_max = 1e12;
+    cfg.r_escape = L * 1.0000001;
+    cfg.rtol = 1e-13;
+    cfg.atol = 1e-15;
+    cfg.hmax = 1e9;
+    cfg.max_samples = 0;
+    State y = in.y0[0];
+    // integrate with the host stepper so we can read the final momentum
+    double k1[8], y1[8], k7[8];
+    geodesic_rhs(m, y.data(), k1);
+    double h = 1.0;
+    while (true) {
+      const double err = dopri5_step(m, y.data(), k1, h, y1, k7, cfg.rtol, cfg.atol);
+      if (!(err <= 1)) { h *= 0.5; continue; }
+      for (int i = 0; i < 8; ++i) { y[i] = y1[i]; k1[i] = k7[i]; }
+      if (y[1] > L) break;
+      h = std::min(h * std::min(5.0, 0.9 * std::pow(std::max(err, 1e-30), -0.2)), 0.1 * m.radius(y.data()) + 1);
+    }
+    const double defl = std::atan2(-k1[2], k1[1]);
+    const double exact = 4 / b + 15 * kPi / (4 * b * b) + 128.0 / (3 * b * b * b);
+    char what[96];
+    std::snprintf(what, sizeof what, "light deflection b = %.0f M vs 4M/b + 15pi M^2/4b^2 + ...", b);
+    CHECK_CLOSE(defl, exact, 2e-5 * exact, what);
+  }
+}
+
+void test_disk_redshift_and_flux() {
+  // Page–Thorne: zero at the ISCO, Newtonian far away, and equal to the integral form.
+  for (double a : {0.0, 0.9}) {
+    const double rin = kerr::isco(1, a, true);
+    CHECK_CLOSE(page_thorne_flux(a, rin), 0.0, 1e-15, "Page-Thorne flux vanishes at the ISCO");
+    CHECK_CLOSE(page_thorne_flux(a, 1e5) * 8 * kPi * 1e15 / 3, 1.0, 2e-2, "Newtonian limit 3/(8 pi r^3)");
+    auto Om = [&](double r) { return 1 / (r * std::sqrt(r) + a); };
+    auto EL = [&](double r, double& E, double& L) { kerr::circular_EL(1, a, r, true, E, L); };
+    const double r = 9.0, hd = 1e-5;
+    double E, L, Lp, Lm, Ed;
+    EL(r, E, L);
+    const double dOm = (Om(r + hd) - Om(r - hd)) / (2 * hd);
+    // integral of (E - Omega L) dL/dr from rin to r (Simpson)
+    const int N = 20000;
+    double I = 0;
+    for (int k = 0; k <= N; ++k) {
+      const double rr = rin + (r - rin) * k / N;
+      double e, l;
+      EL(rr, e, l);
+      EL(rr + hd, Ed, Lp);
+      EL(rr - hd, Ed, Lm);
+      const double f = (e - Om(rr) * l) * (Lp - Lm) / (2 * hd);
+      I += f * ((k == 0 || k == N) ? 1 : (k % 2 ? 4 : 2));
+    }
+    I *= (r - rin) / N / 3;
+    const double F = -1 / (4 * kPi * r) * dOm / ((E - Om(r) * L) * (E - Om(r) * L)) * I;
+    char what[96];
+    std::snprintf(what, sizeof what, "Page-Thorne closed form = integral form (a = %.1f, r = 9M)", a);
+    CHECK_CLOSE(page_thorne_flux(a, r) / F, 1.0, 1e-6, what);
+  }
+  // Face-on Schwarzschild disk: photons with L_z = 0, so g = sqrt(1 - 3M/r) / sqrt(1 - 2M/r_obs).
+  MetricSpec ms;
+  ms.name = "schwarzschild";
+  const double robs = 1000;
+  CameraSpec c = camera_at(ms, robs, 0.0, 0, 1.6, 41, 41);
+  SceneSpec sc;
+  sc.fp32 = false;
+  sc.sky = 0;
+  const Image img = raytrace(ms, c, sc);
+  double worst = 0;
+  int n = 0;
+  for (int i = 0; i < 41 * 41; ++i)
+    if (img.cls[i] == kPixDisk && (i % 41 == 20 || i / 41 == 20)) {  // pixels on the image axes
+      const double r = img.r_hit[i], exact = std::sqrt(1 - 3 / r) / std::sqrt(1 - 2 / robs);
+      worst = std::max(worst, std::abs(img.redshift[i] - exact));
+      ++n;
+    }
+  CHECK_TRUE(n > 10, "face-on image has disk pixels on its axes");
+  CHECK_CLOSE(worst, 0.0, 2e-6, "face-on disk redshift g = sqrt(1-3M/r)/sqrt(1-2M/r_obs)");
+}
+
+void test_fp32_vs_fp64() {
+  MetricSpec ms;
+  ms.name = "kerr";
+  ms.a = 0.9;
+  const CameraSpec c = camera_at(ms, 30, 80, 0, 40, 320, 180);
+  SceneSpec s32, s64;
+  s64.fp32 = false;
+  const Image a = raytrace(ms, c, s32), b = raytrace(ms, c, s64);
+  int diff = 0, nd = 0;
+  double dg = 0;
+  for (size_t i = 0; i < a.cls.size(); ++i) {
+    diff += a.cls[i] != b.cls[i];
+    if (a.cls[i] == kPixDisk && b.cls[i] == kPixDisk && std::abs(a.r_hit[i] - b.r_hit[i]) < 0.05) {
+      dg = std::max(dg, double(std::abs(a.redshift[i] - b.redshift[i])));
+      ++nd;
+    }
+  }
+  std::printf("  FP32 %.3f s (%ld steps), FP64 %.3f s (%ld steps): %.1fx faster\n", a.seconds, a.total_steps, b.seconds,
+              b.total_steps, b.seconds / a.seconds);
+  CHECK_TRUE(double(diff) / a.cls.size() < 5e-3, "FP32 and FP64 classify > 99.5% of pixels identically");
+  CHECK_CLOSE(dg, 0.0, 1e-3, "FP32 vs FP64 disk redshift, max |dg| (same disk point)");
+}
+
 int main(int argc, char** argv) {
   Kokkos::ScopeGuard guard(argc, argv);
   std::map<std::string, std::function<void()>> tests = {
@@ -433,7 +639,9 @@ int main(int argc, char** argv) {
       {"cpu_gpu", test_cpu_gpu},                 {"hdf5_roundtrip", test_hdf5_roundtrip},
       {"cosmo_analytic", test_cosmo_analytic},   {"flrw_redshift", test_flrw_redshift},
       {"kasner", test_kasner},                   {"sds", test_sds},
-      {"star_tov", test_star_tov}};
+      {"star_tov", test_star_tov},              {"shadow_schwarzschild", test_shadow_schwarzschild},
+      {"shadow_kerr", test_shadow_kerr},         {"deflection", test_deflection},
+      {"disk", test_disk_redshift_and_flux},     {"fp32_vs_fp64", test_fp32_vs_fp64}};
   for (int i = 1; i < argc; ++i) {
     if (argv[i][0] == '-') continue;  // Kokkos options
     auto it = tests.find(argv[i]);
