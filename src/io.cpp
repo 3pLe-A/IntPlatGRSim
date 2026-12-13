@@ -86,6 +86,17 @@ void write_trajectories(const std::string& path, const TrajectoryFile& f) {
   attr_str(file, "metric", f.metric.name);
   attr_num<double>(file, "M", f.metric.M, H5T_NATIVE_DOUBLE);
   attr_num<double>(file, "a", f.metric.a, H5T_NATIVE_DOUBLE);
+  {
+    const MetricSpec& m = f.metric;
+    hid_t mg = H5Gcreate2(file, "metric_parameters", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    const std::pair<const char*, double> kv[] = {
+        {"Lambda", m.Lambda},       {"R", m.R},           {"kasner_p1", m.kasner[0]}, {"kasner_p2", m.kasner[1]},
+        {"kasner_p3", m.kasner[2]}, {"H0", m.cosmo.H0},   {"Om", m.cosmo.Om},         {"Or", m.cosmo.Or},
+        {"Ok", m.cosmo.Ok},         {"w0", m.cosmo.w0},   {"wa", m.cosmo.wa},         {"t_min", m.t_min},
+        {"t_max", m.t_max}};
+    for (auto& [k, v] : kv) attr_num<double>(mg, k, v, H5T_NATIVE_DOUBLE);
+    H5Gclose(mg);
+  }
   hid_t root = H5Gcreate2(file, "trajectories", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
   with_metric(f.metric, [&](const auto& m) {
     for (size_t i = 0; i < f.trajectories.size(); ++i) {
@@ -130,6 +141,25 @@ TrajectoryFile read_trajectories(const std::string& path) {
   f.metric.name = read_attr_str(file, "metric");
   f.metric.M = read_attr_num<double>(file, "M", H5T_NATIVE_DOUBLE);
   f.metric.a = read_attr_num<double>(file, "a", H5T_NATIVE_DOUBLE);
+  if (H5Lexists(file, "metric_parameters", H5P_DEFAULT) > 0) {
+    hid_t mg = H5Gopen2(file, "metric_parameters", H5P_DEFAULT);
+    auto g = [&](const char* k) { return read_attr_num<double>(mg, k, H5T_NATIVE_DOUBLE); };
+    MetricSpec& m = f.metric;
+    m.Lambda = g("Lambda");
+    m.R = g("R");
+    m.kasner[0] = g("kasner_p1");
+    m.kasner[1] = g("kasner_p2");
+    m.kasner[2] = g("kasner_p3");
+    m.cosmo.H0 = g("H0");
+    m.cosmo.Om = g("Om");
+    m.cosmo.Or = g("Or");
+    m.cosmo.Ok = g("Ok");
+    m.cosmo.w0 = g("w0");
+    m.cosmo.wa = g("wa");
+    m.t_min = g("t_min");
+    m.t_max = g("t_max");
+    H5Gclose(mg);
+  }
   hid_t root = H5Gopen2(file, "trajectories", H5P_DEFAULT);
   H5G_info_t info;
   H5Gget_info(root, &info);

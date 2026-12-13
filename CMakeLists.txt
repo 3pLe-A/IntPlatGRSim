@@ -16,7 +16,7 @@ add_library(genrel_core INTERFACE)
 target_include_directories(genrel_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(genrel_core INTERFACE Kokkos::kokkos)
 
-add_library(genrel_lib STATIC src/io.cpp src/scenarios.cpp)
+add_library(genrel_lib STATIC src/io.cpp src/scenarios.cpp src/render.cpp)
 target_include_directories(genrel_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${HDF5_INCLUDE_DIRS})
 target_link_libraries(genrel_lib PUBLIC genrel_core ${HDF5_C_LIBRARIES})
 
@@ -30,7 +30,8 @@ include(CTest)
 if(BUILD_TESTING)
   add_executable(genrel_tests tests/genrel_tests.cpp)
   target_link_libraries(genrel_tests PRIVATE genrel_lib)
-  foreach(t metric_identity schwarzschild_isco kerr_isco photon_sphere perihelion conservation cpu_gpu hdf5_roundtrip)
+  foreach(t metric_identity schwarzschild_isco kerr_isco photon_sphere perihelion conservation cpu_gpu hdf5_roundtrip
+            cosmo_analytic flrw_redshift kasner sds star_tov)
     add_test(NAME ${t} COMMAND genrel_tests ${t})
   endforeach()
 endif()

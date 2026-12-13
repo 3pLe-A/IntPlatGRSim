@@ -84,12 +84,36 @@ GENREL_DUAL_T sqrt(const Dual<T, N>& a) {
   for (int i = 0; i < N; ++i) r.d[i] = h * a.d[i];
   return r;
 }
+GENREL_DUAL_T exp(const Dual<T, N>& a) {
+  const T e = Kokkos::exp(a.v);
+  Dual<T, N> r(e);
+  for (int i = 0; i < N; ++i) r.d[i] = e * a.d[i];
+  return r;
+}
+GENREL_DUAL_T log(const Dual<T, N>& a) {
+  Dual<T, N> r(Kokkos::log(a.v));
+  const T inv = T(1) / a.v;
+  for (int i = 0; i < N; ++i) r.d[i] = inv * a.d[i];
+  return r;
+}
+template <class T, int N>
+KOKKOS_INLINE_FUNCTION Dual<T, N> pow(const Dual<T, N>& a, T p) {  // a > 0
+  const T v = Kokkos::pow(a.v, p);
+  Dual<T, N> r(v);
+  const T dv = p * v / a.v;
+  for (int i = 0; i < N; ++i) r.d[i] = dv * a.d[i];
+  return r;
+}
 #undef GENREL_DUAL_T
 
 // Scalar-generic helpers used by metric templates.
 KOKKOS_INLINE_FUNCTION double gsqrt(double x) { return Kokkos::sqrt(x); }
 template <class T, int N>
 KOKKOS_INLINE_FUNCTION Dual<T, N> gsqrt(const Dual<T, N>& x) { return sqrt(x); }
+
+KOKKOS_INLINE_FUNCTION double gpow(double x, double p) { return Kokkos::pow(x, p); }
+template <class T, int N>
+KOKKOS_INLINE_FUNCTION Dual<T, N> gpow(const Dual<T, N>& x, T p) { return pow(x, p); }
 
 KOKKOS_INLINE_FUNCTION double value(double x) { return x; }
 template <class T, int N>

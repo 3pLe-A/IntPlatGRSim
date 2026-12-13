@@ -9,6 +9,8 @@
 #include <string>
 
 #include "genrel/batch.hpp"
+#include "genrel/cosmology.hpp"
+#include "genrel/dispatch.hpp"
 #include "genrel/initial_data.hpp"
 #include "genrel/io.hpp"
 #include "genrel/kerr.hpp"
@@ -254,13 +256,184 @@ void test_hdf5_roundtrip() {
   CHECK_TRUE(ok, "HDF5 write/read round trip is exact");
 }
 
+// ---------------------------------------------------------------------------
+// Cosmology
+void test_cosmo_analytic() {
+  using namespace genrel::cosmo;
+  {  // Einstein–de Sitter: a = (t/t0)^{2/3}, t0 = 2/(3 H0), chi = 2/H0 (1 - 1/sqrt(1+z))
+    Params p;
+    p.Om = 1;
+    p.Or = 0;
+    const Background bg(p);
+    const double h = p.H0_inv_Mpc(), t0 = 2 / (3 * h);
+    CHECK_CLOSE(bg.age() / t0, 1.0, 1e-10, "EdS age = 2/(3 H0)");
+    CHECK_CLOSE(bg.a_of_t(0.3 * t0), std::pow(0.3, 2.0 / 3.0), 1e-10, "EdS a(t) = (t/t0)^(2/3)");
+    CHECK_CLOSE(bg.comoving_distance(2.0) * h, 2 * (1 - 1 / std::sqrt(3.0)), 1e-10, "EdS comoving distance z=2");
+  }
+  {  // radiation: a = sqrt(2 H0 t), chi = (1 - a)/H0
+    Params p;
+    p.Om = 0;
+    p.Or = 1;
+    const Background bg(p);
+    const double h = p.H0_inv_Mpc();
+    CHECK_CLOSE(bg.age() * h, 0.5, 1e-10, "radiation age = 1/(2 H0)");
+    CHECK_CLOSE(bg.a_of_t(0.1 / h), std::sqrt(0.2), 1e-10, "radiation a(t) = sqrt(2 H0 t)");
+    CHECK_CLOSE(bg.comoving_distance(3.0) * h, 0.75, 1e-10, "radiation comoving distance z=3");
+  }
+  {  // flat matter + Lambda: a(t) = (Om/OL)^{1/3} sinh^{2/3}(3/2 sqrt(OL) H0 t)
+    Params p;
+    p.Om = 0.3;
+    p.Or = 0;
+    const Background bg(p);
+    const double h = p.H0_inv_Mpc(), OL = 0.7;
+    const double t0 = 2 / (3 * h * std::sqrt(OL)) * std::asinh(std::sqrt(OL / 0.3));
+    CHECK_CLOSE(bg.age() / t0, 1.0, 1e-10, "flat LCDM (no radiation) age, closed form");
+    const double t = 0.4 * t0;
+    CHECK_CLOSE(bg.a_of_t(t), std::cbrt(0.3 / OL) * std::pow(std::sinh(1.5 * std::sqrt(OL) * h * t), 2.0 / 3.0), 1e-10,
+                "flat LCDM a(t), closed form");
+    CHECK_TRUE(std::isfinite(bg.event_horizon(1.0)) && bg.event_horizon(1.0) > bg.hubble_radius(1.0), "event horizon finite and beyond the Hubble radius");
+  }
+  {  // Planck-like default: sanity of derived numbers
+    const Background bg;
+    std::printf("  Planck18-like: age = %.4f Gyr, D_L(z=1) = %.2f Mpc, D_A(z=1) = %.2f Mpc, R_H = %.1f Mpc, R_E = %.1f Mpc\n",
+                bg.age_Gyr(), bg.luminosity_distance(1), bg.angular_diameter_distance(1), bg.hubble_radius(1),
+                bg.event_horizon(1));
+    CHECK_TRUE(std::abs(bg.age_Gyr() - 13.79) < 0.03, "Planck-like age within 0.03 Gyr of 13.79 Gyr");
+    CHECK_CLOSE(bg.luminosity_distance(1.5), 2.5 * 2.5 * bg.angular_diameter_distance(1.5), 1e-9 * bg.luminosity_distance(1.5),
+                "distance duality D_L = (1+z)^2 D_A");
+  }
+}
+
+// A photon emitted at redshift z from comoving distance S_k(chi(z)) toward the
+// origin must arrive at the origin exactly at t0 with energy ratio 1 + z.
+void flrw_photon_check(double Ok, const char* what) {
+  using namespace genrel::cosmo;
+  MetricSpec ms;
+  ms.name = "flrw";
+  ms.cosmo.Ok = Ok;
+  const Background bg(ms.cosmo);
+  const double z = 3.0, t0 = bg.age(), te = bg.t_of_a(1 / (1 + z));
+  ms.t_min = 0.5 * te;
+  ms.t_max = 1.2 * t0;
+  const FLRW m = make_flrw(ms);
+  const double r = bg.transverse_comoving_distance(z);
+  BatchInput in;
+  const double x[3] = {r / std::sqrt(2.0), 0.0, r / std::sqrt(2.0)}, v[3] = {-x[0], 0.0, -x[2]};
+  in.add(*state_from_velocity(m, x, v, 0, te), "ray", 0);
+  IntegratorConfig cfg;
+  cfg.dt_sample = (t0 - te) / 1000;
+  cfg.max_samples = 1002;
+  cfg.t_max = t0 + 1.5 * cfg.dt_sample;
+  cfg.hmax = 20;
+  cfg.r_escape = 1e7;
+  cfg.rtol = 1e-12;
+  cfg.atol = 1e-12;
+  const auto tr = run_batch<Kokkos::DefaultExecutionSpace>(m, in, cfg);
+  const auto& s = tr[0].samples;
+  CHECK_TRUE(s.size() > 1000, "photon sampled up to t0");
+  if (s.size() <= 1000) return;
+  const State& now = s[1000];
+  const double dist = std::sqrt(now[1] * now[1] + now[2] * now[2] + now[3] * now[3]);
+  char buf[160];
+  std::snprintf(buf, sizeof buf, "%s: arrives at the origin at t0 (|x|/r)", what);
+  CHECK_CLOSE(dist / r, 0.0, 1e-7, buf);
+  std::snprintf(buf, sizeof buf, "%s: E_emit/E_obs = 1+z = 1/a_e", what);
+  CHECK_CLOSE(s[0][4] / now[4], 1 + z, 1e-9, buf);
+}
+void test_flrw_redshift() {
+  flrw_photon_check(0.0, "flat LCDM");
+  flrw_photon_check(0.1, "open (Ok = +0.1)");
+  flrw_photon_check(-0.05, "closed (Ok = -0.05)");
+}
+
+void test_kasner() {
+  const Kasner m;
+  double s1 = 0, s2 = 0;
+  for (double p : m.p) { s1 += p; s2 += p * p; }
+  CHECK_CLOSE(s1, 1.0, 1e-15, "Kasner sum p1 + p2 + p3 = 1");
+  CHECK_CLOSE(s2, 1.0, 1e-15, "Kasner sum p1^2 + p2^2 + p3^2 = 1");
+  // A photon along x: p_x is conserved and the energy seen by comoving observers
+  // scales as E = |p_x| / t^{p1}.
+  const double x[3] = {0, 0, 0}, v[3] = {1, 0, 0};
+  State y = *state_from_velocity(m, x, v, 0, 0.1);
+  const double px0 = y[5];
+  double worst = 0, worst_px = 0;
+  step_loop(m, y, 10.0, 1e-12, [&](const double*, const double*, const double* y1, const double*, double) {
+    worst = std::max(worst, std::abs(-y1[4] - std::abs(px0) * std::pow(y1[0], -m.p[0])) / -y1[4]);
+    worst_px = std::max(worst_px, std::abs(y1[5] - px0));
+  });
+  CHECK_CLOSE(worst_px, 0.0, 1e-12, "Kasner photon: p_x conserved");
+  CHECK_CLOSE(worst, 0.0, 1e-9, "Kasner photon: E = |p_x| t^{-p1}");
+}
+
+void test_sds() {
+  const SchwarzschildDeSitter m{1.0, 0.0, 3e-3};
+  // Horizons are roots of 1 - 2M/r - Lambda r^2/3.
+  auto F = [&](double r) { return 1 - 2 / r - 1e-3 * r * r; };
+  CHECK_CLOSE(F(m.horizon_radius()), 0.0, 1e-14, "black-hole horizon is a root");
+  CHECK_CLOSE(F(m.cosmological_horizon()), 0.0, 1e-14, "cosmological horizon is a root");
+  // The photon sphere stays at r = 3M for any Lambda.
+  const double x[3] = {3.0, 0, 0}, v[3] = {0, 1, 0};
+  State y = *state_from_velocity(m, x, v, 0);
+  double dr = 0;
+  step_loop(m, y, 30, 1e-13, [&](const double*, const double*, const double* y1, const double*, double) {
+    dr = std::max(dr, std::abs(m.radius(y1) - 3.0));
+  });
+  CHECK_CLOSE(dr, 0.0, 1e-6, "photon sphere r = 3M with Lambda = 3e-3, 30 M");
+  // A particle at rest at the static radius (3M/Lambda)^{1/3} stays there.
+  const double rs = m.static_radius(), xs[3] = {rs, 0, 0}, v0[3] = {0, 0, 0};
+  State ys = *state_from_velocity(m, xs, v0, 1);
+  double drs = 0;
+  step_loop(m, ys, 60, 1e-13, [&](const double*, const double*, const double* y1, const double*, double) {
+    drs = std::max(drs, std::abs(m.radius(y1) - rs));
+  });
+  CHECK_CLOSE(drs, 0.0, 1e-6, "particle at the static radius stays for 60 M");
+}
+
+void test_star_tov() {
+  const double M = 1.0, R = 4.0, rho = 3 * M / (4 * kPi * R * R * R);
+  auto pres = [&](double r) {
+    const double a = std::sqrt(1 - 2 * M * r * r / (R * R * R)), b = std::sqrt(1 - 2 * M / R);
+    return rho * (a - b) / (3 * b - a);
+  };
+  double worst = 0;
+  for (double r = 0.2; r < R; r += 0.2) {
+    const double h = 1e-5, dp = (pres(r + h) - pres(r - h)) / (2 * h);
+    const double m = M * r * r * r / (R * R * R), p = pres(r);
+    const double tov = -(rho + p) * (m + 4 * kPi * r * r * r * p) / (r * (r - 2 * m));
+    worst = std::max(worst, std::abs(dp - tov) / std::abs(tov));
+  }
+  CHECK_CLOSE(worst, 0.0, 1e-7, "interior pressure satisfies TOV");
+  CHECK_CLOSE(pres(R), 0.0, 1e-15, "p(R) = 0");
+  const ConstantDensityStar m{M, 0.0, R};
+  const double xi[4] = {0, R * (1 - 1e-12), 0, 0}, xo[4] = {0, R * (1 + 1e-12), 0, 0};
+  double gi[4][4], go[4][4];
+  m.lower(xi, gi);
+  m.lower(xo, go);
+  double jump = 0;
+  for (int a = 0; a < 4; ++a)
+    for (int b = 0; b < 4; ++b) jump = std::max(jump, std::abs(gi[a][b] - go[a][b]));
+  CHECK_CLOSE(jump, 0.0, 1e-10, "metric continuous at the surface");
+  // Mass shell is preserved through the interior (tests the piecewise metric + autodiff).
+  const double x[3] = {-20, 0.5, 0}, v[3] = {0.3, 0, 0};
+  State y = *state_from_velocity(m, x, v, 1);
+  double dH = 0;
+  step_loop(m, y, 200, 1e-12, [&](const double*, const double*, const double* y1, const double*, double) {
+    dH = std::max(dH, std::abs(hamiltonian(m, y1) + 0.5));
+  });
+  CHECK_CLOSE(dH, 0.0, 1e-9, "mass shell through the star, 200 M");
+}
+
 int main(int argc, char** argv) {
   Kokkos::ScopeGuard guard(argc, argv);
   std::map<std::string, std::function<void()>> tests = {
       {"metric_identity", test_metric_identity}, {"schwarzschild_isco", test_schwarzschild_isco},
       {"kerr_isco", test_kerr_isco},             {"photon_sphere", test_photon_sphere},
       {"perihelion", test_perihelion},           {"conservation", test_conservation},
-      {"cpu_gpu", test_cpu_gpu},                 {"hdf5_roundtrip", test_hdf5_roundtrip}};
+      {"cpu_gpu", test_cpu_gpu},                 {"hdf5_roundtrip", test_hdf5_roundtrip},
+      {"cosmo_analytic", test_cosmo_analytic},   {"flrw_redshift", test_flrw_redshift},
+      {"kasner", test_kasner},                   {"sds", test_sds},
+      {"star_tov", test_star_tov}};
   for (int i = 1; i < argc; ++i) {
     if (argv[i][0] == '-') continue;  // Kokkos options
     auto it = tests.find(argv[i]);
