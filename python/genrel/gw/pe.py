@@ -19,7 +19,8 @@ GW_PY = os.environ.get("GENREL_GW_PYTHON", str(Path.home() / "genrel-deps/gw/bin
 # ---------------------------------------------------------------- jim (GPU)
 def jim_toml(outdir, *, gps=None, approximant="IMRPhenomXAS", detectors=("H1", "L1"), mc=(20.0, 40.0),
              dl_max=2000.0, duration=4.0, psd_duration=128.0, f_min=20.0, f_max=896.0, injection=None, seed=0,
-             n_chains=1000, n_training=20, n_production=10, precessing=False, sampling_frequency=2048.0):
+             n_chains=1000, n_training=20, n_production=10, precessing=False, sampling_frequency=2048.0,
+             chain_batch_size=0):
     """TOML config for `jim-run` (GWOSC data or an injection)."""
     det = "[" + ", ".join(f'"{d}"' for d in detectors) + "]"
     if injection is None:
@@ -75,6 +76,7 @@ type = "flowmc"
 n_chains = {n_chains}
 n_training_loops = {n_training}
 n_production_loops = {n_production}
+chain_batch_size = {chain_batch_size}
 
 [output]
 dir = "{outdir}"
