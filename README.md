@@ -342,8 +342,7 @@ All our medians lie within the published LVK 90% intervals
 (`outputs/gw/*_comparison.json`, `*_corner.png`, `*_skymap.png`). The
 aligned-spin jim runs give narrower sky areas, because the simpler model has
 fewer degrees of freedom; read that as model systematics, not as better
-localisation. Plots of the jim XAS run use only H1 and L1, as do the LVK and
-Bilby runs.
+localisation.Our runs use H1 and L1 data.
 
 **Lessons recorded.**
 - jim's `t_c` is relative to the trigger time; absolute GPS bounds give a flat
