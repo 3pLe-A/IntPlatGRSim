@@ -150,7 +150,8 @@ def sky_area_90(ra, dec, nmax=5000):
 
 # ---------------------------------------------------------------- Bilby (CPU)
 def run_bilby(event_gps, strain, psds, outdir, approximant="IMRPhenomXPHM", fiducial=None, nlive=1000, npool=20,
-              mc=(20.0, 40.0), dl_max=2000.0, duration=4.0, f_min=20.0, f_max=896.0, label="bilby"):
+              mc=(20.0, 40.0), dl_max=2000.0, duration=4.0, f_min=20.0, f_max=896.0, label="bilby",
+              fiducial_candidates=None):
     """dynesty run with the relative-binning likelihood around `fiducial` (e.g. jim's
     maximum-likelihood point).  strain/psds: {ifo: gwpy TimeSeries / FrequencySeries}."""
     import bilby
@@ -173,6 +174,21 @@ def run_bilby(event_gps, strain, psds, outdir, approximant="IMRPhenomXPHM", fidu
         priors.pop(k, None)
     wfa = dict(waveform_approximant=approximant, reference_frequency=20.0, minimum_frequency=f_min)
     conv = bilby.gw.conversion.convert_to_lal_binary_black_hole_parameters
+    if fiducial_candidates:
+        # Score candidate points (e.g. jim posterior samples) with the full, exact LAL likelihood and
+        # use the best as the relative-binning fiducial: relative binning is only accurate near it.
+        wg_full = bilby.gw.WaveformGenerator(duration=duration, sampling_frequency=srate,
+                                             frequency_domain_source_model=bilby.gw.source.lal_binary_black_hole,
+                                             parameter_conversion=conv, waveform_arguments=wfa)
+        full = bilby.gw.likelihood.GravitationalWaveTransient(ifos, wg_full)
+        best, best_ll = None, -np.inf
+        for cand in fiducial_candidates:
+            full.parameters.update(cand)
+            ll = full.log_likelihood_ratio()
+            if np.isfinite(ll) and ll > best_ll:
+                best, best_ll = dict(cand), ll
+        print(f"fiducial chosen from {len(fiducial_candidates)} candidates: log L ratio = {best_ll:.1f}", flush=True)
+        fiducial = best
     if fiducial is not None:
         wg = bilby.gw.WaveformGenerator(
             duration=duration, sampling_frequency=srate,
@@ -181,7 +197,7 @@ def run_bilby(event_gps, strain, psds, outdir, approximant="IMRPhenomXPHM", fidu
         like = bilby.gw.likelihood.RelativeBinningGravitationalWaveTransient(
             interferometers=ifos, waveform_generator=wg, fiducial_parameters=fiducial, priors=priors,
             distance_marginalization=True, phase_marginalization=False,
-            update_fiducial_parameters=True)  # maximise the likelihood from the seed first
+            update_fiducial_parameters=fiducial_candidates is None)  # optimise only if no scored fiducial
     else:
         wg = bilby.gw.WaveformGenerator(duration=duration, sampling_frequency=srate,
                                         frequency_domain_source_model=bilby.gw.source.lal_binary_black_hole,

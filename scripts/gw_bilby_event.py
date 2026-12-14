@@ -29,9 +29,23 @@ fid = {"chirp_mass": med["M_c"], "mass_ratio": med["q"], "a_1": abs(med.get("s1_
        "tilt_2": 0.0 if med.get("s2_z", 0) >= 0 else np.pi, "phi_12": 0.0, "phi_jl": 0.0,
        "luminosity_distance": med["d_L"], "theta_jn": med["iota"], "psi": med["psi"], "phase": med["phase_c"],
        "ra": med["ra"], "dec": med["dec"], "geocent_time": gps + med["t_c"]}
+# Candidate fiducial points: jim posterior samples mapped to LAL parameters (aligned spins).
+rng = np.random.default_rng(0)
+idx = rng.choice(len(s["M_c"]), size=min(3000, len(s["M_c"])), replace=False)
+cands = []
+for j in idx:
+    c = {"chirp_mass": float(s["M_c"][j]), "mass_ratio": float(s["q"][j]), "a_1": abs(float(s["s1_z"][j])),
+         "a_2": abs(float(s["s2_z"][j])), "tilt_1": 0.0 if s["s1_z"][j] >= 0 else np.pi,
+         "tilt_2": 0.0 if s["s2_z"][j] >= 0 else np.pi, "phi_12": 0.0, "phi_jl": 0.0,
+         "luminosity_distance": float(s["d_L"][j]), "theta_jn": float(s["iota"][j]), "psi": float(s["psi"][j]),
+         "phase": float(s["phase_c"][j]), "ra": float(s["ra"][j]), "dec": float(s["dec"][j]),
+         "geocent_time": gps + float(s["t_c"][j])}
+    for ph in (c["phase"], c["phase"] + np.pi / 2, c["phase"] + np.pi, c["phase"] + 3 * np.pi / 2):  # phase conventions differ
+        cands.append(dict(c, phase=ph % (2 * np.pi)))
+nlive = int(os.environ.get("BILBY_NLIVE", "1000"))
 out = os.path.expanduser(f"~/genrel-data/runs/{ev}_bilby_{appx}")
-res, wall = pe.run_bilby(gps, strain, psds, out, approximant=appx, fiducial=fid, nlive=1000, npool=22, mc=mc,
-                         dl_max=dlmax, label=f"{ev}_{appx}")
+res, wall = pe.run_bilby(gps, strain, psds, out, approximant=appx, fiducial=fid, nlive=nlive, npool=22, mc=mc,
+                         dl_max=dlmax, label=f"{ev}_{appx}", fiducial_candidates=cands)
 post = res.posterior
 summ = {"event": ev, "approximant": appx, "wall_s": wall, "n": len(post), "log_evidence": float(res.log_evidence)}
 for k in ("chirp_mass", "mass_ratio", "chi_eff", "chi_p", "luminosity_distance", "ra", "dec", "theta_jn"):
