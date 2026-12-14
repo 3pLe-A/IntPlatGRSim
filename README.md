@@ -327,6 +327,56 @@ the GPU. It lives in its own conda environment (`~/genrel-deps/gw`, Python
 - Results are compared with the published LVK PESummary releases (GWTC-2.1
   for GW150914; GWTC-5.0 for GW250114).
 
+### Results on real events (medians, 90% intervals; detector-frame chirp mass)
+
+| | GW150914, LVK GWTC-2.1 | jim IMRPhenomXAS | Bilby IMRPhenomXPHM | GW250114, LVK GWTC-5.0 | jim IMRPhenomXAS | Bilby IMRPhenomXPHM |
+|---|---|---|---|---|---|---|
+| 𝓜_det [M☉] | 30.69 | 30.97 | 30.65 | 31.20 | 31.05 | 30.76 |
+| q | 0.875 | 0.872 | 0.870 | 0.958 | 0.920 | 0.958 |
+| χ_eff | −0.04 | −0.03 | −0.04 | −0.03 | −0.04 | −0.05 |
+| d_L [Mpc] | 473 | 361 | 498 | 405 | 464 | 348 |
+| 90% sky area [deg²] | 251 | 226 | 148 | 41 | 15 | 35 |
+| wall time | | 24 min (4080) | 5.8 h (22 cores) | | 17.5 min (4080) | 8.0 h (22 cores) |
+
+All our medians lie within the published LVK 90% intervals
+(`outputs/gw/*_comparison.json`, `*_corner.png`, `*_skymap.png`). The
+aligned-spin jim runs give narrower sky areas, because the simpler model has
+fewer degrees of freedom; read that as model systematics, not as better
+localisation. Plots of the jim XAS run use only H1 and L1, as do the LVK and
+Bilby runs.
+
+**Lessons recorded.**
+- jim's `t_c` is relative to the trigger time; absolute GPS bounds give a flat
+  likelihood.
+- jim with fully precessing IMRPhenomXPHM evaluates every chain at once and
+  needs about 148 GiB of GPU memory. Use `chain_batch_size`, or
+  IMRPhenomPv2/XAS on a 16 GB card.
+- Bilby's relative-binning likelihood is only accurate near its fiducial
+  point. The automatic fiducial optimisation drifted to a spurious mode for
+  the loud GW250114 (q pinned at the prior edge, d_L ≈ 42 Mpc). The fix,
+  `fiducial_candidates`, scores 3000 jim samples with the exact LAL
+  likelihood and starts from the best one; the rerun's fiducial had
+  log L = 1828 against ≈ 250 before. The failed run is kept as
+  `*_attempt1_wrongmode`.
+
+### P–P test (calibration)
+jim with IMRPhenomXAS, H1/L1/V1 design-PSD Gaussian noise, and 8 s segments.
+The injections are drawn from exactly the sampling prior (uniform 𝓜 in
+[20, 40], uniform q in [0.125, 1], uniform aligned spins, d_L ∝ d² on
+[100, 800] Mpc, isotropic inclination and uniform phase). Sky position,
+polarisation and arrival time are held at their true values, so this is a
+**restricted** P–P test: it avoids flowMC's sky-mode collapse, which made the
+first full-sky attempt unreliable (`~/genrel-data/pp_attempt*`).
+- **Result after 36 injections:** combined p = 0.28. Per-parameter KS
+  p-values: 𝓜 0.46, q 0.10, χ₁ 0.47, χ₂ 0.63, d_L 0.07, φ 0.35, ι 0.76
+  (`outputs/gw/pp_test.png`).
+- A low q p-value (0.005) at 23 injections prompted a check: the injected q
+  and 𝓜 match the sampling prior exactly (KS p = 0.52, 0.18), and the
+  deviation shrank to p = 0.10 with more injections, consistent with a
+  statistical fluctuation.
+- About 21 min per injection while Bilby shared the CPU. The queue continues
+  to 50 injections, then runs jim with IMRPhenomPv2 for both events.
+
 ### Source reconstruction movies
 From a posterior sample, the two-body motion comes from SEOBNRv5PHM's EOB
 dynamics:
@@ -340,6 +390,12 @@ inset of the whitened H1 data and the reconstructed signal, synchronised in
 time. As a check, the ringdown frequency of h₂₂ matches the Kerr 220 QNM of
 the remnant (qnm package) to about 1%. **This is a PN/EOB reconstruction,
 not a full numerical-relativity evolution.**
+
+Movies: `gw150914_reconstruction.mp4` (maximum-likelihood Bilby sample;
+remnant 0.957 M, χ_f 0.71), `gw250114_reconstruction.mp4` (jim posterior
+median; remnant 0.952 M, χ_f 0.68) and `gw_forward_q4_precessing.mp4`
+(precessing 48+12 M☉ binary at 500 Mpc; optimal SNRs H1 8, L1 11, V1 16,
+K1 6).
 
 Not done yet: the Ernst-equation solver for stationary axisymmetric spacetimes,
 lensing images, and gravitational-wave source inference.
