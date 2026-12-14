@@ -20,7 +20,7 @@ GW_PY = os.environ.get("GENREL_GW_PYTHON", str(Path.home() / "genrel-deps/gw/bin
 def jim_toml(outdir, *, gps=None, approximant="IMRPhenomXAS", detectors=("H1", "L1"), mc=(20.0, 40.0),
              dl_max=2000.0, duration=4.0, psd_duration=128.0, f_min=20.0, f_max=896.0, injection=None, seed=0,
              n_chains=1000, n_training=20, n_production=10, precessing=False, sampling_frequency=2048.0,
-             chain_batch_size=0):
+             chain_batch_size=0, reference="optimizer"):
     """TOML config for `jim-run` (GWOSC data or an injection)."""
     det = "[" + ", ".join(f'"{d}"' for d in detectors) + "]"
     if injection is None:
@@ -69,7 +69,7 @@ f_min = {f_min}
 f_max = {f_max}
 
 [likelihood.heterodyne]
-reference_parameters = {{ type = "optimizer" }}
+reference_parameters = {{ type = "{reference}" }}
 
 [sampler]
 type = "flowmc"
@@ -93,7 +93,9 @@ def run_jim(cfg_text, outdir):
     cfg = outdir / "config.toml"
     cfg.write_text(cfg_text)
     t0 = time.time()
-    env = dict(os.environ, XLA_PYTHON_CLIENT_PREALLOCATE="false")
+    env = dict(os.environ, XLA_PYTHON_CLIENT_PREALLOCATE="false",
+               JAX_COMPILATION_CACHE_DIR=os.path.expanduser("~/genrel-data/jax_cache"),
+               JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS="1")  # compile once, reuse for every run
     with open(outdir.parent / (outdir.name + ".log"), "w") as log:  # jim clears outdir on overwrite
         subprocess.run([f"{GW_PY}/jim-run", str(cfg)], check=True, stdout=log, stderr=subprocess.STDOUT, env=env)
     wall = time.time() - t0

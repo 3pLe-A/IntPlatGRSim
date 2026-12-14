@@ -96,9 +96,9 @@ def wrap(ra):
     return np.where(ra > np.pi, ra - 2 * np.pi, ra)
 
 
-ax.scatter(-wrap(L["ra"][::5]), L["dec"][::5], s=1, alpha=0.15, color="0.3", label=f"LVK {lab}")
 for (name, s), c in zip(runs, colors):
-    ax.scatter(-wrap(np.asarray(s["ra"])[::5]), np.asarray(s["dec"])[::5], s=1, alpha=0.15, color=c, label=name)
+    ax.scatter(-wrap(np.asarray(s["ra"])[::5]), np.asarray(s["dec"])[::5], s=2, alpha=0.12, color=c, label=name)
+ax.scatter(-wrap(L["ra"][::10]), L["dec"][::10], s=1, alpha=0.5, color="k", label=f"LVK {lab}")  # on top
 ax.set_title(f"{event} sky localisation (posterior samples; RA increasing to the left)")
 leg = ax.legend(loc="lower right", markerscale=8, fontsize=9)
 for h in leg.legend_handles:

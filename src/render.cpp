@@ -594,7 +594,8 @@ int render_movie(const std::string& in, const std::string& out, const RenderOpti
 
     // Overlay text.
     const Color white{0.92f, 0.94f, 1.0f}, dim{0.65f, 0.7f, 0.8f};
-    draw_text(im, 24, 22, f.title, 2, white);
+    // Title at double size if it fits beside the clock, otherwise single size.
+    draw_text(im, 24, 22, f.title, text_width(f.title, 2) < W - 360 ? 2 : 1, white);
     char buf[200];
     if (mn == "kerr")
       std::snprintf(buf, sizeof buf, "KERR  M = %.2f  A = %.2f M   R+ = %.3f M   ISCO = %.3f M   KERR-SCHILD COORDS", M,

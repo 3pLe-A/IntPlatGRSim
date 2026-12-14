@@ -43,7 +43,8 @@ for i in range(start, N):
     inj_cfg = dict(truth)  # t_c is an offset from the trigger time, as in the prior
     run_dir = f"{outdir}/inj{i:03d}"
     cfg = pe.jim_toml(run_dir, gps=T0, approximant="IMRPhenomXAS", detectors=("H1", "L1", "V1"), injection=inj_cfg,
-                      seed=1000 + i, n_chains=600, n_training=8, n_production=4)
+                      seed=1000 + i, n_chains=600, n_training=8, n_production=4,
+                      reference="injection")  # heterodyne about the injected point (standard for P-P)
     t0 = time.time()
     try:
         s, wall = pe.run_jim(cfg, run_dir)

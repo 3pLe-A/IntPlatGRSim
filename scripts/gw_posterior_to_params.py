@@ -16,7 +16,7 @@ i = int(np.argmax(p["log_likelihood"].values))
 s = p.iloc[i]
 params = {
     "event": ev,
-    "title": f"{ev}: reconstruction from the maximum-likelihood posterior sample (IMRPhenomXPHM PE, SEOBNRv5PHM dynamics)",
+    "title": f"{ev.split('_')[0]} reconstruction (max-likelihood sample)",
     "m1": float(s["mass_1"]), "m2": float(s["mass_2"]),
     "chi1": [float(s["spin_1x"]), float(s["spin_1y"]), float(s["spin_1z"])],
     "chi2": [float(s["spin_2x"]), float(s["spin_2y"]), float(s["spin_2z"])],

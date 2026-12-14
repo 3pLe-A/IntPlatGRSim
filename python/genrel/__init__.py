@@ -18,8 +18,12 @@ else:
                         raytrace, read_trajectories, render_movie, state_from_constants, state_from_velocity,
                         write_trajectories)
 
-    _core.initialize()
-    _atexit.register(_core.finalize)
+    try:
+        _core.initialize()
+        _atexit.register(_core.finalize)
+    except RuntimeError as _e:  # e.g. a stray libcuda on LD_LIBRARY_PATH: see scripts/env.sh
+        import warnings as _w
+        _w.warn(f"genrel engine (Kokkos) not initialised: {_e}. genrel.gw and genrel.symbolic still work.")
 
 __all__ = ["CameraSpec", "SceneSpec", "camera_at", "raytrace", "Background", "CosmoParams", "IntegratorConfig", "MetricSpec", "RenderOptions", "Trajectory",
            "MPC_TO_GYR", "device_name", "integrate", "invariants", "kerr", "read_trajectories", "render_movie",
