@@ -16,6 +16,12 @@ Einstein-equation solver.
   frame dragging, gyroscope precession, and tidal (tendex) and frame-drag
   (vortex) field lines.
 
+- **Milestone 4**: gravitational waves in both directions. The forward model
+  computes waveforms, projects them onto H1/L1/V1/K1 and adds noise. The
+  inverse model fetches GWOSC data and runs Bayesian parameter estimation
+  with Bilby and jim on the GPU, then compares against LVK and reconstructs
+  the source as a movie.
+
 ## Milestone 1: test particles around black holes
 
 
@@ -269,6 +275,71 @@ shared libraries.
   (geodetic + Lense–Thirring precession)
 - `stills/shadow_a*.png` and `stills/disk_a*.png`: shadows and disks for
   a = 0, 0.5, 0.9, 0.998
+
+## Milestone 4: gravitational waves, source ↔ detector (`python/genrel/gw`)
+
+The GW stack reuses established, validated codes and does not reimplement them.
+Python orchestrates; the heavy work stays in LAL's C code or in JAX kernels on
+the GPU. It lives in its own conda environment (`~/genrel-deps/gw`, Python
+3.12), so its numpy/JAX pins don't disturb the Sage environment.
+
+| package | role | licence |
+|---|---|---|
+| LALSuite 7 (lal, lalsimulation) | IMRPhenomXPHM/TPHM, NRSur7dq4, detectors, PSDs | GPL-2.0-or-later |
+| pySEOBNR 0.3 | SEOBNRv5PHM waveforms and EOB dynamics | GPL-3.0 |
+| Bilby 2.8 + dynesty 3 | PE on the CPU, relative binning | MIT |
+| jim 0.6 + ripple 0.5 (JAX, CUDA 12) | PE on the GPU (flowMC), heterodyned likelihood | MIT |
+| gwpy 4, gwosc | open data, whitening, Q-transforms | GPL-3.0 / MIT |
+| qnm, surfinBH, sxs | Kerr QNMs, NR remnant fits, SXS NR waveforms | MIT |
+| ligo.skymap | sky areas | GPL-3.0 |
+
+### Forward: source → detector
+- `genrel.gw.Binary` → `polarizations()` / `modes()` for IMRPhenomXPHM (LAL;
+  modes via IMRPhenomTPHM, because this LAL build does not provide XPHM
+  time-domain modes), SEOBNRv5PHM (pySEOBNR) and NRSur7dq4 (LAL data file
+  from Zenodo 14999310).
+- `project()` applies antenna patterns and light-travel delays for H1, L1,
+  V1 and K1. `colored_noise()` and `psd()` use the O4 design curves of
+  T1800545 (aLIGO 175 Mpc, AdV O4, KAGRA 80 Mpc). `optimal_snr()`,
+  `matched_filter_snr()` and `mismatch()` compute SNRs and overlaps. KAGRA O4
+  strain is not public, so K1 is simulation-only.
+- **Validation (pytest 7/7)**:
+  - antenna patterns from the arm geometry match LAL to 3e-7 (LAL stores the
+    tensor in single precision);
+  - H1–L1 delays stay within the 10 ms baseline;
+  - peak |r h₂₂/M| for q = 1, non-spinning: SEOBNRv5PHM 0.3941, NRSur7dq4
+    0.3937 and IMRPhenomTPHM 0.3938 against SXS:BBH:1132's 0.3934;
+  - mismatches for a precessing GW150914-like system: XPHM–SEOBNRv5PHM
+    0.70%, XPHM–NRSur 0.70%, SEOBNRv5PHM–NRSur 0.49%;
+  - the design-PSD noise reproduces its PSD to 5%;
+  - matched-filter SNR in noise is within ~1σ of the optimal SNR.
+
+### Inverse: data → source
+- GWOSC strain via gwpy (4 kHz). The PSD is a median Welch estimate from
+  128 s of off-source data; Q-transforms are in `outputs/gw/*qtransform.png`.
+- **jim (GPU)**: `pe.jim_toml()` builds the config and `jim-run` runs it,
+  with a heterodyned likelihood, flowMC, and a CMA-ES reference point (or the
+  injected values for P–P). Note that jim's `t_c` is an offset from the
+  trigger time, not GPS.
+- **Bilby (CPU)**: dynesty with 1000 live points and 22 processes, the
+  relative-binning likelihood, distance marginalisation, and the fiducial
+  point optimised from jim's median.
+- Results are compared with the published LVK PESummary releases (GWTC-2.1
+  for GW150914; GWTC-5.0 for GW250114).
+
+### Source reconstruction movies
+From a posterior sample, the two-body motion comes from SEOBNRv5PHM's EOB
+dynamics:
+- separation and orbital phase from `dynamics`;
+- the precessing orbital plane L̂_N and n̂ from `dyn_full_EOB`;
+- spin vectors from `pn_dynamics`.
+
+The remnant comes from the model's final mass and spin. The far-zone strain
+r h₊ = Σ r h_lm(t−r) ₋₂Y_lm(π/2, φ) is drawn on the orbital plane, with an
+inset of the whitened H1 data and the reconstructed signal, synchronised in
+time. As a check, the ringdown frequency of h₂₂ matches the Kerr 220 QNM of
+the remnant (qnm package) to about 1%. **This is a PN/EOB reconstruction,
+not a full numerical-relativity evolution.**
 
 Not done yet: the Ernst-equation solver for stationary axisymmetric spacetimes,
 lensing images, and gravitational-wave source inference.

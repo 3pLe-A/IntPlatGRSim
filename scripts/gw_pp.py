@@ -22,8 +22,10 @@ N, outdir = int(sys.argv[1]), sys.argv[2]
 start = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 os.makedirs(outdir, exist_ok=True)
 rng = np.random.default_rng(12345)
-PARS = ["M_c", "q", "s1_z", "s2_z", "d_L", "t_c", "phase_c", "iota", "psi", "ra", "dec"]
+PARS = ["M_c", "q", "s1_z", "s2_z", "d_L", "phase_c", "iota"]
+FIXED = ["t_c", "psi", "ra", "dec"]  # held at the injected values (restricted P-P; avoids sky multimodality)
 T0 = 1264316116.4  # an O4-era GPS time
+DL = (100.0, 800.0)  # loud signals (network SNR >~ 10): the same range is used as the PE prior
 
 
 def draw():
@@ -32,7 +34,7 @@ def draw():
          "s2_z": rng.uniform(-0.99, 0.99), "d_L": 10 + (2000 ** 3 - 10 ** 3) ** (1 / 3) * rng.uniform() ** (1 / 3),
          "t_c": rng.uniform(-0.1, 0.1), "phase_c": rng.uniform(0, 2 * np.pi), "iota": np.arccos(rng.uniform(-1, 1)),
          "psi": rng.uniform(0, np.pi), "ra": rng.uniform(0, 2 * np.pi), "dec": np.arcsin(rng.uniform(-1, 1))}
-    p["d_L"] = (10 ** 3 + (2000 ** 3 - 10 ** 3) * rng.uniform()) ** (1 / 3)  # d_L^2 prior on [10, 2000]
+    p["d_L"] = (DL[0] ** 3 + (DL[1] ** 3 - DL[0] ** 3) * rng.uniform()) ** (1 / 3)  # d_L^2 prior on DL
     return p
 
 
@@ -43,7 +45,8 @@ for i in range(start, N):
     inj_cfg = dict(truth)  # t_c is an offset from the trigger time, as in the prior
     run_dir = f"{outdir}/inj{i:03d}"
     cfg = pe.jim_toml(run_dir, gps=T0, approximant="IMRPhenomXAS", detectors=("H1", "L1", "V1"), injection=inj_cfg,
-                      seed=1000 + i, n_chains=600, n_training=8, n_production=4,
+                      seed=1000 + i, n_chains=1000, n_training=12, n_production=6, dl_min=DL[0], dl_max=DL[1],
+                      duration=8.0, fixed={k: truth[k] for k in FIXED},
                       reference="injection")  # heterodyne about the injected point (standard for P-P)
     t0 = time.time()
     try:
@@ -82,7 +85,7 @@ lo, hi = stats.binom.interval(0.9, n, xs)
 ax.fill_between(xs, lo / n, hi / n, color="0.85", label="90% band")
 ax.plot([0, 1], [0, 1], "k--", lw=0.8)
 combined = float(stats.combine_pvalues(list(pvals.values()))[1])
-ax.set_title(f"P-P test, {n} injections (jim, IMRPhenomXAS), combined p = {combined:.3f}")
+ax.set_title(f"P-P test, {n} injections (jim, IMRPhenomXAS; sky, psi, t_c fixed), combined p = {combined:.3f}", fontsize=9)
 ax.set_xlabel("credible level")
 ax.set_ylabel("fraction of injections within it")
 ax.legend(fontsize=7)

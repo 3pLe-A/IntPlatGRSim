@@ -18,9 +18,9 @@ GW_PY = os.environ.get("GENREL_GW_PYTHON", str(Path.home() / "genrel-deps/gw/bin
 
 # ---------------------------------------------------------------- jim (GPU)
 def jim_toml(outdir, *, gps=None, approximant="IMRPhenomXAS", detectors=("H1", "L1"), mc=(20.0, 40.0),
-             dl_max=2000.0, duration=4.0, psd_duration=128.0, f_min=20.0, f_max=896.0, injection=None, seed=0,
+             dl_max=2000.0, dl_min=10.0, duration=4.0, psd_duration=128.0, f_min=20.0, f_max=896.0, injection=None, seed=0,
              n_chains=1000, n_training=20, n_production=10, precessing=False, sampling_frequency=2048.0,
-             chain_batch_size=0, reference="optimizer"):
+             chain_batch_size=0, reference="optimizer", fixed=None):
     """TOML config for `jim-run` (GWOSC data or an injection)."""
     det = "[" + ", ".join(f'"{d}"' for d in detectors) + "]"
     if injection is None:
@@ -45,9 +45,12 @@ injection_parameters = {{ {inj} }}
 noise_seed = {seed}
 '''
         tc = float(gps)
+    fixed = fixed or {}
     spins = ('s1 = { type = "uniform_sphere" }\ns2 = { type = "uniform_sphere" }\n' if precessing else
              's1_z = { type = "uniform", min = -0.99, max = 0.99 }\ns2_z = { type = "uniform", min = -0.99, max = 0.99 }\n')
-    return f'''seed = {seed}
+    fixed_block = ("fixed_parameters = { " + ", ".join(f"{k} = {float(v)!r}" for k, v in fixed.items()) + " }\n"
+                   if fixed else "")
+    text = f'''seed = {seed}
 {data}
 [waveform]
 approximant = "{approximant}"
@@ -56,7 +59,7 @@ f_ref = 20.0
 [prior]
 M_c = {{ type = "uniform", min = {mc[0]}, max = {mc[1]} }}
 q = {{ type = "uniform", min = 0.125, max = 1.0 }}
-{spins}d_L = {{ type = "power_law", min = 10.0, max = {dl_max}, alpha = 2.0 }}
+{spins}d_L = {{ type = "power_law", min = {dl_min}, max = {dl_max}, alpha = 2.0 }}
 t_c = {{ type = "uniform", min = -0.1, max = 0.1 }}
 phase_c = {{ type = "uniform", min = 0.0, max = 6.283185307179586 }}
 iota = {{ type = "sine" }}
@@ -67,7 +70,7 @@ dec = {{ type = "cosine" }}
 [likelihood]
 f_min = {f_min}
 f_max = {f_max}
-
+{fixed_block}
 [likelihood.heterodyne]
 reference_parameters = {{ type = "{reference}" }}
 
@@ -84,6 +87,9 @@ save_corner = true
 n_samples = 20000
 overwrite = true
 '''
+    # Parameters held fixed are removed from the prior.
+    keep = [l for l in text.splitlines() if not any(l.startswith(f"{k} = {{") for k in fixed)]
+    return "\n".join(keep) + "\n"
 
 
 def run_jim(cfg_text, outdir):
