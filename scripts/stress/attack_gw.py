@@ -21,7 +21,9 @@ def invalid():
     for ap in ("IMRPhenomXPHM", "SEOBNRv5PHM", "NRSur7dq4"):
         kw = dict(f_min=20.0) if ap != "NRSur7dq4" else dict(f_min=0)
         must_raise(f"{ap}: eccentricity 0.4 refused or used", lambda: "IGNORED: identical to e = 0" if np.array_equal(w.polarizations(B(ecc=0.4), ap, **kw)[1], w.polarizations(B(), ap, **kw)[1]) else (_ for _ in ()).throw(ValueError("used")))
-    must_raise("2 Msun system sampled at 4096 Hz (merger at ~9 kHz is above Nyquist)", lambda: w.polarizations(B(m1=1.0, m2=1.0), "IMRPhenomXPHM", 4096, 100.0)[1].max())
+    with warnings.catch_warnings(record=True) as W:
+        warnings.simplefilter("always"); w.polarizations(B(m1=1.0, m2=1.0), "IMRPhenomXPHM", 4096, 100.0)
+    rec("2 Msun system sampled at 4096 Hz (merger at ~9 kHz is above Nyquist): warns", 0 if W else 1, 0, 0)
 
 
 def extremes():
@@ -42,6 +44,24 @@ def extremes():
         for i in range(len(ks)):
             for j in range(i):
                 rec(f"  mismatch {ks[j]} / {ks[i]}", float(w.mismatch(out[ks[j]], out[ks[i]], 4096, fmin=max(20.0, fm * 1.2))))
+
+
+def odd_cases():
+    """Are the large mismatches real model differences or conventions?  Optimise over phase and polarisation too."""
+    def best(b, A, Bm, full):
+        s = None
+        t, p, c = w.polarizations(b, A, 4096, 20.0); m = 1.0
+        for ph in (np.arange(0, 2 * np.pi, np.pi / 8) if full else [0.0]):
+            _, p2, c2 = w.polarizations(replace(b, phase=ph), Bm, 4096, 20.0)
+            for k in (np.arange(0, np.pi / 2, np.pi / 8) if full else [0.0]): m = min(m, w.mismatch(p, np.cos(2 * k) * p2 + np.sin(2 * k) * c2, 4096))
+        return float(m)
+    b = B(chi1=(0, 0, -.99), chi2=(0, 0, -.99))
+    for z in (-0.5, -0.8, -0.9, -0.95, -0.99):
+        q = replace(b, chi1=(0, 0, z), chi2=(0, 0, z)); rec(f"aligned spins {z}: mismatch with SEOBNRv5PHM of IMRPhenomXAS / XPHM / TPHM", " / ".join(f"{best(q, 'SEOBNRv5PHM', m, False):.4f}" for m in ("IMRPhenomXAS", "IMRPhenomXPHM", "IMRPhenomTPHM")))
+    for iota in (0.0, 0.5, 1.5): rec(f"  spins -0.99, inclination {iota}: XPHM vs SEOBNRv5PHM", best(replace(b, iota=iota), "SEOBNRv5PHM", "IMRPhenomXPHM", False))
+    for nm, k in {"strong precession": dict(chi1=(.9, 0, 0), chi2=(-.6, .6, 0)), "q = 1/8, chi1 = (.8, 0, -.4)": dict(m1=64, m2=8, chi1=(.8, 0, -.4))}.items():
+        q = B(**k)
+        for A, C in (("SEOBNRv5PHM", "IMRPhenomXPHM"), ("SEOBNRv5PHM", "IMRPhenomTPHM")): rec(f"{nm}: {A} vs {C}, mismatch fixed / optimised over phase and polarisation", f"{best(q, A, C, False):.4f} / {best(q, A, C, True):.4f}")
 
 
 def energy_balance():
@@ -67,7 +87,7 @@ def projection():
         t = np.arange(-4 * fs, fs // 2) / fs; s = np.sin(2 * np.pi * f * t) * np.exp(-(t + 1.0)**2 / .05)
         bb = replace(b, tc=1126259462.4); g, o = w.project(bb, t, s, 0 * s, ("H1",), fs); fp, _ = det.antenna("H1", bb.ra, bb.dec, bb.psi, bb.tc)
         # exact amplitude of the shifted pulse
-        dt = det.delay("H1", bb.ra, bb.dec, bb.tc); x = g - bb.tc - dt; ex = fp * np.sin(2 * np.pi * f * x) * np.exp(-(x + 1.0)**2 / .05)
+        dt = np.interp(g, g[::2048], [det.delay("H1", bb.ra, bb.dec, q) for q in g[::2048]]); fp = np.interp(g, g[::2048], [det.antenna("H1", bb.ra, bb.dec, bb.psi, q)[0] for q in g[::2048]]); x = g - bb.tc - dt; ex = fp * np.sin(2 * np.pi * f * x) * np.exp(-(x + 1.0)**2 / .05)
         rec(f"resampling error of project() at {f} Hz (relative L2)", float(np.linalg.norm(o["H1"] - ex) / np.linalg.norm(ex)), 0, 1e-3)
     d = [det.delay("H1", b.ra, b.dec, b.tc - T) - det.delay("H1", b.ra, b.dec, b.tc) for T in (8, 100, 1000)]
     F = [np.subtract(det.antenna("H1", b.ra, b.dec, b.psi, b.tc - T), det.antenna("H1", b.ra, b.dec, b.psi, b.tc)) for T in (8, 100, 1000)]
@@ -85,12 +105,12 @@ def long_inspiral():
     b = B(m1=1.5, m2=1.4, distance=40.0)
     for f in (30.0, 15.0):
         o = {}
-        for ap in ("IMRPhenomXPHM", "SEOBNRv5PHM", "TaylorF2"):
+        for ap in ("IMRPhenomXPHM", "SEOBNRv5PHM", "IMRPhenomTPHM"):
             t0 = time.time()
             try:
-                t, p, c = w.polarizations(b, ap, 4096, f); ph = np.unwrap(np.angle(p - 1j * c)); o[ap] = (t, p); rec(f"BNS from {f:g} Hz, {ap}: cycles", float(abs(ph[-1] - ph[0]) / 2 / math.pi), note=f"{len(t)/4096:.0f} s of signal, {time.time()-t0:.1f}s")
+                t, p, c = w.polarizations(b, ap, 16384, f); ph = np.unwrap(np.angle(p - 1j * c)); o[ap] = (t, p); rec(f"BNS from {f:g} Hz, {ap}: cycles", float(abs(ph[-1] - ph[0]) / 2 / math.pi), note=f"{len(t)/16384:.0f} s of signal, {time.time()-t0:.1f}s")
             except Exception as e: rec(f"BNS from {f:g} Hz, {ap}", "refused: " + str(e)[:100])
-        if "SEOBNRv5PHM" in o and "IMRPhenomXPHM" in o: rec(f"  mismatch XPHM/SEOBNRv5PHM from {f:g} Hz", float(w.mismatch(o["IMRPhenomXPHM"][1], o["SEOBNRv5PHM"][1], 4096, fmin=f * 1.1)))
+        if "SEOBNRv5PHM" in o and "IMRPhenomXPHM" in o: rec(f"  mismatch XPHM/SEOBNRv5PHM from {f:g} Hz", float(w.mismatch(o["IMRPhenomXPHM"][1], o["SEOBNRv5PHM"][1], 16384, fmin=f * 1.1)))
 
 
 def systematic_bias():
@@ -148,5 +168,5 @@ def ringdown():
 
 if __name__ == "__main__":
     import sys
-    for f in (invalid, projection, energy_balance, extremes, noise_and_glitches, ringdown, cosmology_consistency, long_inspiral, systematic_bias):
+    for f in (odd_cases, invalid, projection, energy_balance, extremes, noise_and_glitches, ringdown, cosmology_consistency, long_inspiral, systematic_bias):
         if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]: guard(f)

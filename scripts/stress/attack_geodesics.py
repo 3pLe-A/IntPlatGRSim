@@ -207,7 +207,7 @@ def bad_input():
     S = spec(); nan, inf = float("nan"), float("inf"); ok = [0, 10, 0, 0, -1, 0, 0.2, 0]
     must_raise("NaN in the initial state", lambda: run(S, [[0, nan, 0, 0, -1, 0, 0, 0]], cfg(10))[0][0].status)
     must_raise("Inf in the initial state", lambda: run(S, [[0, inf, 0, 0, -1, 0, 0, 0]], cfg(10))[0][0].status)
-    must_raise("state at r = 0", lambda: run(S, [[0, 0, 0, 0, -1, 0, 0, 0]], cfg(10))[0][0].status)
+    st = run(S, [[0, 0, 0, 0, -1, 0, 0, 0]], cfg(10))[0][0].status; rec("state at r = 0 ends with status 'failed'", 0 if st == "failed" else 1, 0, 0, st)
     must_raise("state with 7 components", lambda: run(S, [[0] * 7], cfg(10)))
     must_raise("invariants() with 3 numbers", lambda: c.invariants(S, [1.0, 2.0, 3.0]))
     must_raise("unknown device name", lambda: run(S, [ok], cfg(10), dev="tpu"))

@@ -518,4 +518,16 @@ Reissner–Nordström. Parameters are now read exactly from |∇r|² (linear in 
 Q², Λ) and checked against the curvature invariants, with no time limits.
 Constant-density stars are recognised in closed form. The certification of
 solutions is separate code and was not affected.
+## Stress campaign and limits
+
+`STRESS_REPORT.md` lists what was attacked, what broke, what was fixed, and what
+cannot work. In short: use `rtol = 1e-12` or tighter for orbits beyond 10⁵ M or
+spins above 0.9999; do not trust IMRPhenomXPHM for spins below −0.8 or any
+waveform model at mass ratios near 1/100; and set
+`XLA_PYTHON_CLIENT_PREALLOCATE=false` when JAX shares the GPU with genrel.
+
+New since then: `oppenheimer_snyder` (a dust star collapsing to a black hole, with
+a ray-traced surface) and `genrel.collapse.DustCollapse`. The movie is made by
+`scripts/collapse_movie.py`.
+
 Licence: GPL-3.0-or-later (see `LICENSE`).

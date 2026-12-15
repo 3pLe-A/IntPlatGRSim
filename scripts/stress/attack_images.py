@@ -36,6 +36,13 @@ def shadows():
         rec(f"  width [M]", float(w), float(al.max() - al.min()), 0.04)
 
 
+def extremal_steps():
+    """Near a = 1 rays linger by the horizon: do the failed pixels vanish with a larger step budget?"""
+    for n in (20000, 100000, 400000):
+        d = shoot(spec(a=0.9999999), 1e4, 90, 2 * math.degrees(math.atan(8e-4)), 512, 512, max_steps=n); al, be = shadow_kerr_analytic(0.9999999, 90)
+        rec(f"a = 0.9999999, max_steps {n}: shadow area / Bardeen", float((d["cls"] == 0).sum() * (16 / 512)**2 / (2 * abs(np.trapezoid(be, al)))), note=f"failed pixels {int((d['cls']==3).sum())}, {d['seconds']:.1f}s")
+
+
 def extremal_disk():
     for a in (0.0, 0.998, 0.9999, 1.0, -0.9):
         d = shoot(spec(a=a), 50, 75, 40, 320, 180, disk=True); m = d["cls"] == 2
@@ -95,5 +102,5 @@ def big_frames():
 
 if __name__ == "__main__":
     import sys
-    for f in (extremal_disk, shadows, camera_places, fp32_range, subrings, big_frames):
+    for f in (extremal_steps, extremal_disk, shadows, camera_places, fp32_range, subrings, big_frames):
         if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]: guard(f)

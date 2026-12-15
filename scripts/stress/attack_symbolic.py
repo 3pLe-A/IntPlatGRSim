@@ -71,6 +71,7 @@ def buchdahl():
         rho = 1 / (4 * math.pi * R**3 / 3)
         try:
             s = solve(build(Assumptions("static_spherical", "perfect_fluid", density="constant", parameters={"R": R, "rho0": rho})))
+            if s.method == "no solution": rec(f"star R = {R} M", 0 if R <= 2.25 else 1, 0, 0, s.notes[-1][:110]); continue
             pc = float(s.numeric["p"][0]); b = math.sqrt(1 - 2 / R); ex = rho * (1 - b) / (3 * b - 1) if 3 * b > 1 else float("nan")
             if R > 2.25: rec(f"star R = {R} M: central pressure / exact", pc / ex, 1.0, 1e-3, f"p_c/rho = {ex/rho:.4g}, certified {s.certified}")
             else: rec(f"star R = {R} M, beyond Buchdahl", 1, 0, 0, f"ACCEPTED: {s.method}, certified {s.certified}, p_c = {pc}")
