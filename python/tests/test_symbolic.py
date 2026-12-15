@@ -128,3 +128,35 @@ def test_static_invariants_agree_with_the_tensor_calculation():
     a, b = _static_invariants(g, r), invariants(g, SPHERICAL)
     for k in ("R", "Ric2", "K", "Weyl2"):
         assert (a[k] - b[k]).simplify_full().is_zero()
+
+
+def test_disguised_metrics_are_recognised():
+    t, r, th, M = sg.var("t r th M")
+    sph = lambda a, b, off, R2: [[a, off, 0, 0], [off, b, 0, 0], [0, 0, R2, 0], [0, 0, 0, R2 * sg.sin(th) ** 2]]
+    u = 1 + M / (2 * r)
+    iso = sph(-((1 - M / (2 * r)) / u) ** 2, u**4, 0, r**2 * u**4)
+    [(name, fit)] = identify(iso, "spherical", SPHERICAL)[:1]
+    assert name == "Schwarzschild" and (list(fit.values())[0] - M).is_zero()
+    milne = sph(sg.SR(-1), t**2 / (1 + r**2), 0, t**2 * r**2)
+    assert names(identify(milne, "spherical", SPHERICAL))[0] == "Minkowski"
+    flat_ds = sph(sg.SR(-1), sg.exp(2 * t / 5), 0, r**2 * sg.exp(2 * t / 5))
+    assert names(identify(flat_ds, "spherical", SPHERICAL))[0] == "de Sitter"
+    x = sg.var("x")
+    rindler = [[-x**2, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    assert names(identify(rindler, "any", "t x:(0,+oo) y z")) == ["Minkowski"]
+    with pytest.raises(ValueError):
+        identify(rindler, "spherical", SPHERICAL)
+
+
+def test_impossible_assumptions_have_no_solution():
+    import math
+
+    for a in (Assumptions("flrw", "vacuum", k=1), Assumptions("static_spherical", "dust"),
+              Assumptions("static_spherical", "perfect_fluid", density="constant",
+                          parameters={"R": 2.2, "rho0": 3 / (4 * math.pi * 2.2**3)})):
+        s = solve(build(a))
+        assert s.method == "no solution" and not s.certified and s.notes
+    for k in (1, -1):
+        s = solve(build(Assumptions("flrw", "vacuum", cosmological_constant=True, k=k)))
+        assert s.certified
+    assert solve(build(Assumptions("flrw", "perfect_fluid", w=-1))).certified

@@ -13,7 +13,7 @@ from .field_equations import Problem
 @dataclass
 class Solution:
     problem: Problem
-    method: str                       # "closed form", "closed form (ansatz)", "numeric", "equations only"
+    method: str                       # "closed form", "closed form (ansatz)", "numeric", "equations only", "no solution"
     substitutions: dict               # unknown function expr -> solved expr
     metric: list                      # 4x4 solved metric components
     parameters: dict = field(default_factory=dict)  # free constants of the solution
@@ -92,6 +92,8 @@ def _solve_static_spherical(P: Problem) -> Solution:
     m, Phi = P.unknowns["m"], P.unknowns["Phi"]
     Mass = sg.var("M")
     notes = []
+    if A.matter == "dust":
+        return Solution(P, "no solution", {}, P.g, notes=["pressureless matter cannot support itself: a static dust ball does not exist"])
     # E^t_t involves m only (Hamiltonian constraint): a linear first-order ODE.
     Ett = P.mixed(0, 0)
     if A.matter == "perfect_fluid" and A.density != "constant":
@@ -132,6 +134,11 @@ def _solve_constant_density_star(P: Problem, subs, msol):
                         notes=["constant-density star: give parameters R (surface) and rho0 for the numeric solution"])
     R, rho = float(vals["R"]), float(vals["rho0"])
     Mtot = 4 * np.pi * rho * R**3 / 3
+    if not (R > 0 and rho > 0):
+        raise ValueError("constant-density star: R and rho0 must be positive")
+    if R <= 2.25 * Mtot:
+        return Solution(P, "no solution", {P.unknowns["m"]: msol}, P.g, {"R": R, "rho0": rho, "M": Mtot},
+                        notes=[f"R = {R / Mtot:.4f} M is at or below the Buchdahl limit 9M/4: the central pressure diverges and no static star exists"])
     m_num = lambda x: 4 * np.pi * rho * x**3 / 3
 
     def rhs(x, y):
@@ -157,8 +164,8 @@ def _solve_constant_density_star(P: Problem, subs, msol):
         {sg.function("pp")(r): sg.var("pv")}), vars=[r, sg.var("pv"), d1Phi, d2Phi, d1p], domain=float)
     xs = np.linspace(0.05 * R, 0.95 * R, 50)
     resid = max(abs(fE(x, float(Ps(x)), float(Fs(x, 1)), float(Fs(x, 2)), float(Ps(x, 1)))) for x in xs)
-    scale = 8 * np.pi * rho
-    notes = [f"TOV integrated inward from p(R) = 0 with DOP853; max |E^theta_theta| / (8 pi rho0) = {resid / scale:.2e}"]
+    scale = 8 * np.pi * (rho + p_tab.max())  # near the Buchdahl limit the pressure dominates
+    notes = [f"TOV integrated inward from p(R) = 0 with DOP853; max |E^theta_theta| / (8 pi (rho0 + p_c)) = {resid / scale:.2e}"]
     return Solution(P, "numeric", {P.unknowns["m"]: msol}, P.g, {"R": R, "rho0": rho, "M": Mtot}, resid / scale,
                     resid / scale < 1e-6, notes, {"r": r_tab, "p": p_tab, "Phi": Phi_tab})
 
@@ -196,9 +203,15 @@ def _solve_flrw(P: Problem) -> Solution:
         n = 2 / (3 * (1 + w))
         Acoef = sg.var("A_c")
         candidates.append(("power law a = A t^n, n = 2/(3(1+w))", Acoef * t**n, Acoef))
-    if A.matter == "vacuum" and A.cosmological_constant and k == 0:
+    if A.matter in ("perfect_fluid", "dust") and Lam == 0 and k == 0 and w == -1:
+        candidates.append(("exponential a = exp(sqrt(8 pi rho0/3) t)", sg.exp(sg.sqrt(8 * sg.pi * rho0 / 3) * t), None))
+    if A.matter == "vacuum" and not A.cosmological_constant and k == 1:
+        return Solution(P, "no solution", {}, P.g, params,
+                        notes=["the Friedmann constraint reads a'^2 = -1: an empty closed universe without Lambda does not exist"])
+    if A.matter == "vacuum" and A.cosmological_constant:
         H = sg.sqrt(Lam / 3)
-        candidates.append(("de Sitter a = exp(sqrt(Lambda/3) t)", sg.exp(H * t), None))
+        form = {0: sg.exp(H * t), 1: sg.cosh(H * t) / H, -1: sg.sinh(H * t) / H}[k]
+        candidates.append((f"de Sitter a = {form}", form, None))
     if A.matter == "vacuum" and not A.cosmological_constant and k == -1:
         candidates.append(("Milne a = t", t, None))
     if A.matter == "vacuum" and not A.cosmological_constant and k == 0:

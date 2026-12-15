@@ -128,9 +128,9 @@ def _radial_gradient(g, r):
     return f, {n: c for n, c in out.items() if not c.is_zero()}
 
 
-def _fit(name, params, inv, f, powers):
-    """Catalogue parameters implied by the invariants, or None if the entry cannot match."""
-    r, t = sg.var("r t")
+def _fit(name, params, inv):
+    """Catalogue parameters of a homogeneous entry implied by the invariants, or None."""
+    t = sg.var("t")
     if name == "Kasner":  # K = -16 p1 p2 p3 / t^4 with p1 + p2 + p3 = 1 and p1 p2 + p2 p3 + p3 p1 = 0
         e3 = (-inv["K"] * t**4 / 16).simplify_full()
         if e3.variables():
@@ -142,19 +142,66 @@ def _fit(name, params, inv, f, powers):
     if name == "de Sitter (flat slicing)":
         Lam = (inv["R"] / 4).simplify_full()
         return None if Lam.has(t) else {params[0]: Lam}
-    if f is None:
-        return {}  # the scale factor's amplitude is a coordinate choice and does not enter the invariants
-    if powers is None or not (powers.get(0, sg.SR(0)) - 1).is_zero():
+    return {}  # the scale factor's amplitude is a coordinate choice and does not enter the invariants
+
+
+def _simp(e):
+    return sg.SR(e).simplify_full().canonicalize_radical().simplify_full()
+
+
+def _spherical_family(g, inv):
+    """(M, Q^2, Lambda) if the spherical metric g, in any t-r coordinates, is Reissner-Nordstrom-de Sitter.
+
+    The areal radius rho = sqrt(g_theta_theta) and |grad rho|^2 are scalars, and
+    |grad rho|^2 = 1 - 2M/rho + Q^2/rho^2 - Lambda rho^2/3 is linear in the parameters: three sample
+    points fix them, then the identity and all curvature invariants must hold everywhere."""
+    t, r = sg.var("t r")
+    G = [[sg.SR(c) for c in row] for row in g]
+    rho = _simp(sg.sqrt(G[2][2]))
+    det = G[0][0] * G[1][1] - G[0][1] ** 2
+    rt, rr = sg.diff(rho, t), sg.diff(rho, r)
+    f = _simp((G[1][1] * rt**2 - 2 * G[0][1] * rt * rr + G[0][0] * rr**2) / det)
+    rows, rhs = [], []
+    for x, y in ((2, 1), (3, 2), (5, 3)):
+        at = {r: sg.QQ(x), t: sg.QQ(y)}
+        p = _simp(rho.subs(at))
+        rows.append([-2 / p, 1 / p**2, -p**2 / 3])
+        rhs.append(_simp(f.subs(at)) - 1)
+    A = sg.matrix(sg.SR, rows)
+    if _simp(A.det()).is_zero():
         return None
-    found = {"M_c": -powers.get(-1, sg.SR(0)) / 2, "Lambda_c": -3 * powers.get(2, sg.SR(0))}
-    Q2 = powers.get(-2, sg.SR(0))
-    if set(powers) - {0, -1, -2, 2} or (Q2.is_constant() and Q2 < 0):
+    M, Q2, Lam = (_simp(v) for v in A.solve_right(sg.vector(sg.SR, rhs)))
+    if not _simp(f - (1 - 2 * M / rho + Q2 / rho**2 - Lam * rho**2 / 3)).is_zero():
         return None
-    found["Q_c"] = sg.sqrt(Q2).canonicalize_radical()
-    names = {str(q) for q in params}
-    if any(k not in names and not v.is_zero() for k, v in found.items()):
+    want = {"R": 4 * Lam, "Ric2": 4 * Lam**2 + 4 * Q2**2 / rho**8,
+            "K": 48 * M**2 / rho**6 - 96 * M * Q2 / rho**7 + 56 * Q2**2 / rho**8 + 8 * Lam**2 / 3}
+    if not all(_simp(inv[k] - v).is_zero() for k, v in want.items()):
         return None
-    return {q: found[str(q)] for q in params}
+    return M, Q2, Lam
+
+
+def _constant_curvature(g_components, coord_spec):
+    """Curvature constant C if R_abcd = C (g_ac g_bd - g_ad g_bc) exactly, else None."""
+    sg.forget()
+    Mf = sg.Manifold(4, "Mc", structure="Lorentzian")
+    Mf.chart(coord_spec)
+    g = Mf.metric("gc")
+    for a in range(4):
+        for b in range(a, 4):
+            if not sg.SR(g_components[a][b]).is_zero():
+                g[a, b] = g_components[a][b]
+    Riem = g.riemann().down(g)
+    C = _simp(g.ricci_scalar().expr() / 12)
+    G = lambda a, b: g[a, b].expr()
+    if C.variables() and any(C.has(x) for x in Mf.default_chart()[:]):
+        return None
+    for a in range(4):
+        for b in range(a + 1, 4):
+            for c in range(4):
+                for d in range(c + 1, 4):
+                    if not _simp(Riem[a, b, c, d].expr() - C * (G(a, c) * G(b, d) - G(a, d) * G(b, c))).is_zero():
+                        return None
+    return C
 
 
 def _fit_interior(A, powers):
@@ -178,32 +225,57 @@ def _fit_interior(A, powers):
 
 
 def identify(g_components, family, coord_spec, verbose=False):
-    """Returns a list of (name, parameter values) whose invariants match, simplest entries first.
+    """Returns a list of (name, parameter values) that match, simplest entries first.
 
-    family: "spherical" (coordinate r must be the areal radius) or
-            "homogeneous" (coordinate t must be proper time).
-    Parameters are read off in closed form and then checked against R, Ric_ab Ric^ab and the
-    Kretschmann scalar, so the result does not depend on time limits or machine load."""
-    r = sg.var("r")
-    off_diagonal = any(not sg.SR(g_components[a][b]).is_zero() for a in range(4) for b in range(4) if a != b)
-    static = family == "spherical" and not off_diagonal and not any(
-        sg.SR(g_components[a][a]).has(sg.var("t")) for a in range(4))
-    f, powers = _radial_gradient(g_components, r) if family == "spherical" else (None, None)
-    if static:
-        star = _fit_interior(-sg.SR(g_components[0][0]), powers)
-        if star:
-            name = "Schwarzschild interior (constant density)"
-            return [(name, dict(zip(catalogue()[name][3], star)))]
-    inv = _static_invariants(g_components, r) if static else invariants(g_components, coord_spec)
+    family: "spherical"   coordinates (t, r, theta, phi) with any t-r block and any radial coordinate;
+            "homogeneous" t is proper time;
+            "any"         only flat and constant-curvature spacetimes are recognised.
+    Parameters are read off in closed form and then checked against scalar invariants, so the
+    result does not depend on coordinates, time limits or machine load."""
+    if family not in ("spherical", "homogeneous", "any"):
+        raise ValueError("family must be 'spherical', 'homogeneous' or 'any'")
+    Lam_c, M_c, Q_c = sg.var("Lambda_c M_c Q_c")
+    if family == "any":
+        C = _constant_curvature(g_components, coord_spec)
+        if C is None:
+            return []
+        return [("Minkowski", {})] if C.is_zero() else [("de Sitter", {Lam_c: 3 * C})]
+    r, th = sg.var("r th")
+    g = [[sg.SR(c) for c in row] for row in g_components]
+    if family == "spherical":
+        if any(not g[a][b].is_zero() for a in (0, 1) for b in (2, 3)) or not g[2][3].is_zero() or \
+                not _simp(g[3][3] - g[2][2] * sg.sin(th) ** 2).is_zero():
+            raise ValueError("family 'spherical' needs a t-r block plus rho^2 (d theta^2 + sin^2 theta d phi^2)")
+        static = g[0][1].is_zero() and (g[2][2] - r**2).is_zero() and not any(g[a][a].has(sg.var("t")) for a in (0, 1))
+        if static:
+            f, powers = _radial_gradient(g_components, r)
+            star = _fit_interior(-g[0][0], powers)
+            if star:
+                name = "Schwarzschild interior (constant density)"
+                return [(name, dict(zip(catalogue()[name][3], star)))]
+        inv = _static_invariants(g_components, r) if static else invariants(g_components, coord_spec)
+        fit = _spherical_family(g, inv)
+        if fit is None:
+            return []
+        M, Q2, Lam = fit
+        if Q2.is_constant() and Q2 < 0:
+            return []
+        value = {"M_c": M, "Q_c": sg.sqrt(Q2).canonicalize_radical(), "Lambda_c": Lam}
+        out = []
+        for name in ("Minkowski", "Schwarzschild", "Reissner-Nordstrom", "de Sitter", "Schwarzschild-de Sitter",
+                     "Reissner-Nordstrom-de Sitter"):
+            params = {str(q): q for q in catalogue()[name][3]}
+            if all(v.is_zero() for k, v in value.items() if k not in params):
+                out.append((name, {q: value[k] for k, q in params.items()}))
+        return out
+    inv = invariants(g_components, coord_spec)
     pattern = tuple(inv[k].is_zero() for k in ("R", "Ric2", "Weyl2"))
     matches = []
     for name, (fam, comps, spec, params) in catalogue().items():
-        if fam != family or name.startswith("Schwarzschild interior"):  # handled above
+        # A special case of a catalogue entry may have extra zeros, never fewer.
+        if fam != family or any(cz and not z for cz, z in zip(ZERO_PATTERN[name], pattern)):
             continue
-        # A special case of a catalogue entry may have extra zeros (e.g. Q = 0), never fewer.
-        if any(cz and not z for cz, z in zip(ZERO_PATTERN[name], pattern)):
-            continue
-        fit = _fit(name, params, inv, f, powers)
+        fit = _fit(name, params, inv)
         if verbose:
             print(name, fit)
         if fit is None:
