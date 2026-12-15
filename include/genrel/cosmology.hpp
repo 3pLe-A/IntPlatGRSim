@@ -26,6 +26,22 @@ struct Params {
   double Or = 9.14e-5;    // radiation (photons + massless neutrinos)
   double Ok = 0.0;        // curvature
   double w0 = -1.0, wa = 0.0;
+  // Used only by the perturbation (CLASS) layer; Planck 2018 values.
+  double Obh2 = 0.02242;      // physical baryon density (part of Om)
+  double ns = 0.9665;         // scalar tilt
+  double As = 2.105e-9;       // scalar amplitude at k = 0.05/Mpc
+  double tau_reio = 0.0561;   // optical depth to reionisation
+  double Tcmb = 2.7255;       // K
+  double Neff = 3.046;        // effective number of (massless) neutrinos
+  // Photon + massless-neutrino density today for Tcmb and Neff, with the same
+  // physical constants as CLASS, so that both codes share one background.
+  static double radiation(double H0_, double Tcmb_, double Neff_) {
+    constexpr double sigma_B = 5.670400e-8, G = 6.67428e-11, c = 2.99792458e8, Mpc = 3.085677581282e22;
+    const double h0_si = H0_ * 1e3 / Mpc;
+    const double og = 4 * sigma_B / c * std::pow(Tcmb_, 4) / (3 * c * c * h0_si * h0_si / (8 * 3.14159265358979323846 * G));
+    return og * (1 + Neff_ * 7.0 / 8.0 * std::pow(4.0 / 11.0, 4.0 / 3.0));
+  }
+  void set_radiation_from_Tcmb() { Or = radiation(H0, Tcmb, Neff); }
   double Ode() const { return 1.0 - Om - Or - Ok; }
   double H0_inv_Mpc() const { return H0 / kC_kms; }
   double k() const { return -Ok * H0_inv_Mpc() * H0_inv_Mpc(); }

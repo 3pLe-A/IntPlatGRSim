@@ -18,6 +18,9 @@ else:
                         raytrace, read_trajectories, render_movie, state_from_constants, state_from_velocity,
                         write_trajectories)
 
+    if _core.has_class:
+        from ._core import PerturbationOptions, Perturbations
+
     try:
         _core.initialize()
         _atexit.register(_core.finalize)

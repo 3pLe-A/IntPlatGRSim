@@ -16,6 +16,10 @@
 #include "genrel/initial_data.hpp"
 #include "genrel/io.hpp"
 #include "genrel/kerr.hpp"
+#ifdef GENREL_HAVE_CLASS
+#include <nanobind/stl/map.h>
+#include "genrel/perturbations.hpp"
+#endif
 #include "genrel/raytrace.hpp"
 #include "genrel/render.hpp"
 
@@ -78,6 +82,13 @@ NB_MODULE(_core, m) {
       .def_rw("Ok", &cosmo::Params::Ok)
       .def_rw("w0", &cosmo::Params::w0)
       .def_rw("wa", &cosmo::Params::wa)
+      .def_rw("Obh2", &cosmo::Params::Obh2)
+      .def_rw("ns", &cosmo::Params::ns)
+      .def_rw("As", &cosmo::Params::As)
+      .def_rw("tau_reio", &cosmo::Params::tau_reio)
+      .def_rw("Tcmb", &cosmo::Params::Tcmb)
+      .def_rw("Neff", &cosmo::Params::Neff)
+      .def("set_radiation_from_Tcmb", &cosmo::Params::set_radiation_from_Tcmb)
       .def_prop_ro("Ode", &cosmo::Params::Ode)
       .def_prop_ro("k", &cosmo::Params::k);
 
@@ -101,6 +112,56 @@ NB_MODULE(_core, m) {
       .def("event_horizon", &cosmo::Background::event_horizon)
       .def("addot_over_a", &cosmo::Background::addot_over_a);
   m.attr("MPC_TO_GYR") = cosmo::kMpcToGyr;
+#ifdef GENREL_HAVE_CLASS
+  m.attr("has_class") = true;
+  nb::class_<cosmo::PerturbationOptions>(m, "PerturbationOptions")
+      .def(nb::init<>())
+      .def_rw("cmb", &cosmo::PerturbationOptions::cmb)
+      .def_rw("matter", &cosmo::PerturbationOptions::matter)
+      .def_rw("transfers", &cosmo::PerturbationOptions::transfers)
+      .def_rw("lmax", &cosmo::PerturbationOptions::lmax)
+      .def_rw("kmax", &cosmo::PerturbationOptions::kmax)
+      .def_rw("zmax", &cosmo::PerturbationOptions::zmax)
+      .def_rw("nonlinear", &cosmo::PerturbationOptions::nonlinear)
+      .def_rw("gauge", &cosmo::PerturbationOptions::gauge)
+      .def_rw("k_output", &cosmo::PerturbationOptions::k_output)
+      .def_rw("extra", &cosmo::PerturbationOptions::extra);
+  auto tab = [](const cosmo::Table& t) {
+    nb::dict d;
+    for (size_t i = 0; i < t.names.size(); ++i) d[t.names[i].c_str()] = t.columns[i];
+    return d;
+  };
+  using Pert = cosmo::Perturbations;
+  nb::class_<Pert>(m, "Perturbations", "Linear perturbations and spectra through CLASS. k in 1/Mpc, P in Mpc^3.")
+      .def(nb::init<const cosmo::Params&, const cosmo::PerturbationOptions&>(), "params"_a = cosmo::Params{},
+           "options"_a = cosmo::PerturbationOptions{}, nb::call_guard<nb::gil_scoped_release>())
+      .def("cl", [](const Pert& p, bool lensed) {
+            const auto s = p.cl(lensed);
+            nb::dict d;
+            d["ell"] = s.ell; d["tt"] = s.tt; d["te"] = s.te; d["ee"] = s.ee; d["bb"] = s.bb; d["pp"] = s.pp;
+            return d;
+          }, "lensed"_a = true)
+      .def("pk", &Pert::pk, "k"_a, "z"_a = 0.0, "nonlinear"_a = false)
+      .def("sigma8", &Pert::sigma8, "z"_a = 0.0)
+      .def("growth_D", &Pert::growth_D)
+      .def("growth_f", &Pert::growth_f)
+      .def("H", &Pert::H)
+      .def("comoving_distance", &Pert::comoving_distance)
+      .def("angular_diameter_distance", &Pert::angular_diameter_distance)
+      .def("age_Gyr", &Pert::age_Gyr)
+      .def("theta_star_100", &Pert::theta_star_100)
+      .def("rs_drag", &Pert::rs_drag)
+      .def("z_star", &Pert::z_star)
+      .def("transfer", [tab](const Pert& p, double z) { return tab(p.transfer(z)); }, "z"_a = 0.0)
+      .def("modes", [tab](const Pert& p) {
+            nb::list l;
+            for (auto& t : p.modes()) l.append(tab(t));
+            return l;
+          })
+      .def_static("class_version", &Pert::class_version);
+#else
+  m.attr("has_class") = false;
+#endif
 
   nb::class_<MetricSpec>(m, "MetricSpec")
       .def(nb::init<>())
