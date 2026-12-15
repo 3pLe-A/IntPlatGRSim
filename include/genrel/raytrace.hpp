@@ -38,7 +38,7 @@ struct SceneSpec {
   double r_far = 0;       // escape radius (0: 2 * camera radius + 50)
   bool fp32 = true;       // integrate rays in single precision
   double rtol = -1;       // default: 1e-6 (FP32) or 1e-9 (FP64)
-  int max_steps = 20000;
+  int max_steps = 400000;  // near |a| = M rays linger at the horizon for > 1e5 steps
   double exposure = 0;    // display scaling of disk intensity (0: automatic)
 };
 

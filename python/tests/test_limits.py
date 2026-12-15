@@ -33,6 +33,9 @@ OK = [0, 10, 0, 0, -1, 0, 0.2, 0]
 def test_impossible_spacetimes_are_refused(s):
     with pytest.raises(ValueError):
         c.integrate(s, [OK], cfg(), [], [1.0], "cpu")
+    if s.name in ("kerr", "schwarzschild"):
+        with pytest.raises(ValueError):
+            c.state_from_constants(s, 0.95, 3.0, 0.0, 1.0, 10.0, math.pi / 2)
 
 
 @pytest.mark.parametrize("state", [[float("nan")] + OK[1:], [0, float("inf")] + OK[2:], OK[:7], []])

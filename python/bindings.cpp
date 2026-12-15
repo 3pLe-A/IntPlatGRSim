@@ -247,6 +247,7 @@ NB_MODULE(_core, m) {
          int sign_r, int sign_theta, double t0) {
         if (spec.name != "kerr" && spec.name != "schwarzschild")
           throw std::invalid_argument("state_from_constants needs a Kerr or Schwarzschild spec");
+        validate(spec);
         return as_vec(spec.name == "kerr"
                           ? state_from_constants(Kerr{spec.M, spec.a}, E, L, Q, mu2, r, theta, psi, sign_r, sign_theta, t0)
                           : state_from_constants(Schwarzschild{spec.M}, E, L, Q, mu2, r, theta, psi, sign_r, sign_theta, t0));
