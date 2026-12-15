@@ -21,6 +21,11 @@ Einstein-equation solver.
   inverse model fetches GWOSC data and runs Bayesian parameter estimation
   with Bilby and jim on the GPU, then compares against LVK and reconstructs
   the source as a movie.
+- **Milestone 5**: cosmological perturbations. CLASS is linked into the C++
+  core (CMB and matter spectra, transfer functions, growth), a GPU
+  Lagrangian-perturbation-theory engine shows structure formation, and a
+  relativistic N-body run with gevolution shows frame dragging on
+  cosmological scales.
 
 ## Milestone 1: test particles around black holes
 
@@ -329,20 +334,22 @@ the GPU. It lives in its own conda environment (`~/genrel-deps/gw`, Python
 
 ### Results on real events (medians, 90% intervals; detector-frame chirp mass)
 
-| | GW150914, LVK GWTC-2.1 | jim IMRPhenomXAS | Bilby IMRPhenomXPHM | GW250114, LVK GWTC-5.0 | jim IMRPhenomXAS | Bilby IMRPhenomXPHM |
-|---|---|---|---|---|---|---|
-| 𝓜_det [M☉] | 30.69 | 30.97 | 30.65 | 31.20 | 31.05 | 30.76 |
-| q | 0.875 | 0.872 | 0.870 | 0.958 | 0.920 | 0.958 |
-| χ_eff | −0.04 | −0.03 | −0.04 | −0.03 | −0.04 | −0.05 |
-| d_L [Mpc] | 473 | 361 | 498 | 405 | 464 | 348 |
-| 90% sky area [deg²] | 251 | 226 | 148 | 41 | 15 | 35 |
-| wall time | | 24 min (4080) | 5.8 h (22 cores) | | 17.5 min (4080) | 8.0 h (22 cores) |
+| | GW150914, LVK GWTC-2.1 | jim IMRPhenomXAS | jim IMRPhenomPv2 | Bilby IMRPhenomXPHM | GW250114, LVK GWTC-5.0 | jim IMRPhenomXAS | jim IMRPhenomPv2 | Bilby IMRPhenomXPHM |
+|---|---|---|---|---|---|---|---|---|
+| 𝓜_det [M☉] | 30.69 | 30.97 | 30.86 | 30.65 | 31.20 | 31.05 | 30.82 | 30.76 |
+| q | 0.875 | 0.872 | 0.862 | 0.870 | 0.958 | 0.920 | 0.905 | 0.958 |
+| χ_eff | −0.04 | −0.03 | −0.04 | −0.04 | −0.03 | −0.04 | −0.06 | −0.05 |
+| d_L [Mpc] | 473 | 361 | 492 | 498 | 405 | 464 | **515** | 348 |
+| 90% sky area [deg²] | 251 | 225 | 144 | 148 | 41 | 15 | 26 | 35 |
+| wall time | | 24 min (4080) | 10 min (4080) | 5.8 h (22 cores) | | 17.5 min (4080) | 9 min (4080) | 8.0 h (22 cores) |
 
-All our medians lie within the published LVK 90% intervals
+All our medians lie within the published LVK 90% intervals, **with one
+exception**: the IMRPhenomPv2 distance of GW250114 (515 Mpc, our 90% interval
+453–554) lies above LVK's 332–488 Mpc
 (`outputs/gw/*_comparison.json`, `*_corner.png`, `*_skymap.png`). The
 aligned-spin jim runs give narrower sky areas, because the simpler model has
 fewer degrees of freedom; read that as model systematics, not as better
-localisation.Our runs use H1 and L1 data.
+localisation. Our runs use H1 and L1 data.
 
 **Lessons recorded.**
 - jim's `t_c` is relative to the trigger time; absolute GPS bounds give a flat
@@ -366,15 +373,12 @@ The injections are drawn from exactly the sampling prior (uniform 𝓜 in
 polarisation and arrival time are held at their true values, so this is a
 **restricted** P–P test: it avoids flowMC's sky-mode collapse, which made the
 first full-sky attempt unreliable (`~/genrel-data/pp_attempt*`).
-- **Result after 36 injections:** combined p = 0.28. Per-parameter KS
-  p-values: 𝓜 0.46, q 0.10, χ₁ 0.47, χ₂ 0.63, d_L 0.07, φ 0.35, ι 0.76
+- **Result after 50 injections:** combined p = 0.79. Per-parameter KS
+  p-values: 𝓜 0.90, q 0.15, χ₁ 0.67, χ₂ 0.96, d_L 0.11, φ 0.85, ι 0.99
   (`outputs/gw/pp_test.png`).
 - A low q p-value (0.005) at 23 injections prompted a check: the injected q
-  and 𝓜 match the sampling prior exactly (KS p = 0.52, 0.18), and the
-  deviation shrank to p = 0.10 with more injections, consistent with a
-  statistical fluctuation.
-- About 21 min per injection while Bilby shared the CPU. The queue continues
-  to 50 injections, then runs jim with IMRPhenomPv2 for both events.
+  and 𝓜 match the sampling prior (KS p = 0.52, 0.18). It rose to 0.10 at 36
+  and 0.15 at 50 injections, consistent with a statistical fluctuation.
 
 ### Source reconstruction movies
 From a posterior sample, the two-body motion comes from SEOBNRv5PHM's EOB
@@ -396,7 +400,122 @@ median; remnant 0.952 M, χ_f 0.68) and `gw_forward_q4_precessing.mp4`
 (precessing 48+12 M☉ binary at 500 Mpc; optimal SNRs H1 8, L1 11, V1 16,
 K1 6).
 
-Not done yet: the Ernst-equation solver for stationary axisymmetric spacetimes,
-lensing images, and gravitational-wave source inference.
+## Milestone 5: perturbations, the CMB and structure formation
 
+### Licences of the codes used
+
+| code | role | licence | use in genrel |
+|---|---|---|---|
+| CLASS v3.4.5 | linear perturbations, spectra, halofit/HMcode | LGPL-3.0; please cite arXiv:1104.2933 | linked into the C++ core |
+| healpy | spherical maps | GPL-2.0-or-later | Python dependency of one script |
+| gevolution 1.2 | relativistic N-body | MIT; please cite Nature Phys. 12, 346 (2016) | separate program |
+| LATfield2 | lattice/FFT library of gevolution | MIT-style | separate program |
+| CAMB 2.0.5 | cross-check only | LGPL **plus extra conditions** | **never linked or shipped** |
+
+CAMB's extra conditions (for example, that papers using its results go to
+arXiv no later than journal submission) are further restrictions that do not
+fit the GPL, so it stays a separately installed test tool. Check its licence
+if you publish the comparison.
+
+### `genrel::cosmo::Perturbations` (`include/genrel/perturbations.hpp`)
+- Takes the same `cosmo::Params` as the milestone-2 background and hides all
+  CLASS types. In Python: `genrel.Perturbations(params, options)`.
+- Gives lensed/unlensed TT, TE, EE, BB and lensing-potential C_ℓ; linear and
+  nonlinear (halofit, HMcode) P(k, z); transfer functions and the time
+  evolution of chosen k modes in synchronous or Newtonian gauge; σ8, D, f,
+  θ\*, r_drag. `options.extra` passes any CLASS input; a name CLASS does not
+  use raises an error instead of being ignored.
+- `params.set_radiation_from_Tcmb()` gives both codes the same radiation.
+- θ\* and z\* leave out the reionisation optical depth, as Planck and CAMB do.
+  CLASS's own `z_star` includes it, which shifts 100 θ\* from 1.0411 to 1.0442.
+
+### Validation (ctest `class_*` and `lpt`, pytest `test_cosmo.py`)
+
+| check | result |
+|---|---|
+| H(z), z ≤ 1100, CLASS vs genrel's own solver (also Ω_k = 0.02; w0 = −0.9, wa = 0.2) | 1.0e-8 |
+| D_A(z), same models | 5.2e-7 |
+| growth vs exact D ∝ a + ⅔ a_eq (Einstein–de Sitter limit D ∝ a) | < 1e-4 |
+| Bardeen Φ, synchronous vs Newtonian gauge, k = 0.001, 0.01, 0.1 /Mpc | 4.0e-5, 2.4e-5, 1.4e-5 |
+| Sachs–Wolfe term only, n_s = 1: spread of ℓ(ℓ+1)C_ℓ for ℓ = 2–10 | 6.8% (a gentle slope, not exactly flat) |
+| Planck 2018 best fit (one 0.06 eV neutrino) | σ8 = 0.8109, 100 θ\* = 1.0411, r_drag = 147.10 Mpc |
+
+**CLASS vs CAMB** for one shared cosmology (massless neutrinos, fixed helium;
+CLASS at default precision, CAMB with accuracy boosts of 2):
+
+| quantity | largest difference |
+|---|---|
+| C_ℓ^TT (lensed) | 0.11% for ℓ = 30–2500, 0.17% for ℓ < 30 |
+| C_ℓ^EE, C_ℓ^BB | 0.28%, 0.21% for ℓ = 30–2500 |
+| C_ℓ^TE, relative to √(TT·EE) | 0.16% |
+| lensing potential | 0.09% |
+| linear P(k), k ≤ 1 h/Mpc, z = 0, 1, 2 | 0.094% |
+| HMcode-2020; halofit (z = 0) | 0.06%; 0.36% |
+| σ8 | 0.011% |
+
+Run it with `scripts/cosmo_vs_camb.py`.
+
+### GPU Lagrangian perturbation theory (`include/genrel/lpt.hpp`, `genrel_lpt`)
+- Zel'dovich + second-order (2LPT) displacements from the CLASS P(k), with a
+  portable radix-2 3D FFT in Kokkos, so no vendor FFT library is needed.
+- **It is a perturbative approximation, not an N-body simulation**: particles
+  stream through each other after crossing, so there are no bound haloes. The
+  movie uses truncated LPT (initial waves smoothed above k = 0.35/Mpc) and
+  shows its own P(k) against linear theory and HMcode, so the missing
+  small-scale power is visible.
+- Crossed plane waves match the exact first- and second-order solutions to
+  2e-7. Without truncation, the particle P(k) at k < 0.1/Mpc is 0.998 of
+  linear theory at z = 50 and 0.91 at z = 0.
+- 512³ = 134 million particles on the RTX 4080 SUPER: displacements 0.8 s;
+  360 frames including a P(k) measurement each, 207 s.
+
+### Relativistic N-body: gevolution (`scripts/cosmo_gevolution_*.py`)
+- 256³ grid and particles, box 320 Mpc/h, z = 100 → 0, started from genrel's
+  CLASS transfer functions. 9.5 min on 16 processes with 72 snapshots
+  (about 48 GB in `~/genrel-data/gevo256`, safe to delete).
+- **Consistency:** the frame-dragging field B_i evolved in time agrees with
+  the one solved from the momentum constraint to 3–14% in power at z ≤ 1
+  (128³ runs). At z = 10 and 30 they differ by up to 38% and 62%.
+- **Against the gevolution paper** (Fig. 2 of arXiv:1509.01699, read off by
+  eye): same shape and hierarchy, with B's power 5–6 orders of magnitude
+  below Φ's at z = 0 and enhanced by nonlinear structure at z ≤ 1. Our B power at
+  z = 0, k = 0.1 h/Mpc is about half the paper's. A smaller box that misses
+  long waves and has only one realisation is a likely reason; not tested.
+- The density power averages 0.90 (z = 0) to 0.95 (z = 30) of linear/HMcode
+  theory for k below a quarter of the grid limit, lowest (0.79) at the small
+  scales, as expected from a particle-mesh code without force refinement.
+
+### Movies and figures (`outputs/cosmo/`)
+- `cosmo_modes.mp4`: four wavelengths through horizon entry: slow
+  dark-matter growth before equality, baryon–photon oscillations, and baryons
+  falling into the dark-matter wells after decoupling.
+- `cmb_sky.png`: one **simulated** Gaussian CMB sky with polarisation, beside
+  the input spectra and those measured back from the map (χ² = 47, 54, 44 for
+  50 bins in TT, EE, TE).
+- `cosmo_structure_2lpt.mp4`: structure formation from z = 50 to today.
+- `gevolution_frame_dragging.mp4`: density, potential and B_i.
+
+### Build and run
+```
+bash scripts/build_cosmo_deps.sh              # CLASS
+bash scripts/build_cosmo_deps.sh gevolution   # CLASS and gevolution
+bash scripts/build_workstation.sh             # picks CLASS up automatically
+export PYTHONPATH=python:scripts
+python scripts/cosmo_modes_movie.py outputs/cosmo
+python scripts/cosmo_cmb_sky.py outputs/cosmo
+python scripts/cosmo_lpt_movie.py outputs/cosmo
+python scripts/cosmo_gevolution_setup.py RUN ~/genrel-deps/src/gevolution-1.2 256 320 72
+python scripts/cosmo_gevolution_movie.py RUN outputs/cosmo
+```
+`scripts/env.sh` binds OpenMP threads to cores, so several genrel processes
+started at once share the same first core. Unset `OMP_PROC_BIND` to run
+single-threaded jobs side by side.
+
+### Fix to milestone 2: naming a solution no longer depends on machine load
+`identify()` used 30 s wall-clock alarms around Maxima. On a busy machine it
+could hang, and once returned "Reissner–Nordström–de Sitter" for
+Reissner–Nordström. Parameters are now read exactly from |∇r|² (linear in M,
+Q², Λ) and checked against the curvature invariants, with no time limits.
+Constant-density stars are recognised in closed form. The certification of
+solutions is separate code and was not affected.
 Licence: GPL-3.0-or-later (see `LICENSE`).
