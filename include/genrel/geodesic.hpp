@@ -133,7 +133,8 @@ inline const char* status_name(int s) {
 
 struct IntegratorConfig {
   double rtol = 1e-10, atol = 1e-12;
-  double h0 = 1e-2, hmin = 1e-13, hmax = 1.0;
+  double h0 = 1e-2, hmin = 1e-13, hmax = 1.0;  // run_batch takes these in units of the metric's M
+  double hfloor = 0.05;                         // the radius-based step cap never goes below this
   double t_max = 1000.0;
   double lambda_max = 1e300;
   double r_escape = 1e3;
@@ -218,7 +219,7 @@ KOKKOS_INLINE_FUNCTION IntegrationResult integrate_geodesic(const Metric& m, dou
     h *= Kokkos::fmin(5.0, Kokkos::fmax(0.2, fac));
     // Keep steps commensurate with the radius so caustics near the hole stay resolved,
     // and with the sampling cadence so the Hermite output stays accurate.
-    const double hcap = Kokkos::fmin(c.hmax, Kokkos::fmax(0.05, 0.1 * r));
+    const double hcap = Kokkos::fmin(c.hmax, Kokkos::fmax(c.hfloor, 0.1 * r));
     if (h > hcap) h = hcap;
   }
   // Append the terminal state if it is not already a grid sample.

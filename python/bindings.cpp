@@ -42,6 +42,7 @@ Array2 to_numpy(const std::vector<State>& s) {
 std::vector<Trajectory> integrate(const MetricSpec& spec, const std::vector<std::vector<double>>& y0,
                                   const std::vector<std::string>& labels, const std::vector<double>& mu2,
                                   const IntegratorConfig& cfg, const std::string& device, double* seconds) {
+  if (device != "cpu" && device != "gpu") throw std::invalid_argument("device must be 'cpu' or 'gpu'");
   BatchInput in;
   for (size_t i = 0; i < y0.size(); ++i) {
     if (y0[i].size() != kStateSize) throw std::invalid_argument("each state needs 8 components");
@@ -110,6 +111,8 @@ NB_MODULE(_core, m) {
       .def("hubble_radius", &cosmo::Background::hubble_radius)
       .def("particle_horizon", &cosmo::Background::particle_horizon)
       .def("event_horizon", &cosmo::Background::event_horizon)
+      .def("a_max", &cosmo::Background::a_max)
+      .def("a_turnaround", &cosmo::Background::a_turnaround)
       .def("addot_over_a", &cosmo::Background::addot_over_a);
   m.attr("MPC_TO_GYR") = cosmo::kMpcToGyr;
 #ifdef GENREL_HAVE_CLASS
@@ -142,7 +145,13 @@ NB_MODULE(_core, m) {
             return d;
           }, "lensed"_a = true)
       .def("pk", &Pert::pk, "k"_a, "z"_a = 0.0, "nonlinear"_a = false)
-      .def("sigma8", &Pert::sigma8, "z"_a = 0.0)
+      .def("sigma8", [](const Pert& p, double z) {
+            const double s = p.sigma8(z);
+            if (s > 1.5 && PyErr_WarnEx(PyExc_RuntimeWarning, "sigma8 > 1.5: fluctuations are nonlinear on 8 Mpc/h "
+                                        "scales, linear perturbation theory does not describe this universe", 1) < 0)
+              throw nb::python_error();
+            return s;
+          }, "z"_a = 0.0)
       .def("growth_D", &Pert::growth_D)
       .def("growth_f", &Pert::growth_f)
       .def("H", &Pert::H)
@@ -238,6 +247,7 @@ NB_MODULE(_core, m) {
   m.def(
       "state_from_velocity",
       [](const MetricSpec& spec, const std::vector<double>& x, const std::vector<double>& v, double mu2, double t0) {
+        if (x.size() != 3 || v.size() != 3) throw std::invalid_argument("x and v need 3 components");
         const double xx[3] = {x.at(0), x.at(1), x.at(2)}, vv[3] = {v.at(0), v.at(1), v.at(2)};
         return with_metric(spec, [&](const auto& m) { return as_vec(state_from_velocity(m, xx, vv, mu2, t0)); });
       },
@@ -245,8 +255,9 @@ NB_MODULE(_core, m) {
   m.def(
       "invariants",
       [](const MetricSpec& spec, const std::vector<double>& y) {
+        if (y.size() != kStateSize) throw std::invalid_argument("a state needs 8 components");
         State s{};
-        std::copy(y.begin(), y.begin() + kStateSize, s.begin());
+        std::copy(y.begin(), y.end(), s.begin());
         const Invariants I = with_metric(spec, [&](const auto& m) { return invariants(m, s.data()); });
         return std::vector<double>{I.H, I.E, I.Lz, I.Q};
       },

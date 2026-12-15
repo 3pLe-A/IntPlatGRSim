@@ -2,6 +2,8 @@
 // Many geodesics in parallel: one Kokkos thread per trajectory, on any
 // execution space (CUDA on the GPU, OpenMP/Serial on the CPU).
 #pragma once
+#include <cmath>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -48,6 +50,23 @@ template <class Space, class Metric>
 std::vector<Trajectory> run_batch(const Metric& m, const BatchInput& in, IntegratorConfig cfg,
                                   double* seconds = nullptr) {
   using mem = typename Space::memory_space;
+  auto need = [](bool ok, const char* why) {
+    if (!ok) throw std::invalid_argument(std::string("integrate: ") + why);
+  };
+  need(cfg.rtol > 0 && cfg.atol >= 0 && std::isfinite(cfg.rtol) && std::isfinite(cfg.atol), "rtol must be > 0 and atol >= 0");
+  need(cfg.h0 > 0 && cfg.hmin > 0 && cfg.hmax > 0, "h0, hmin and hmax must be positive");
+  need(!std::isnan(cfg.t_max) && cfg.r_escape > 0 && cfg.lambda_max > 0, "t_max, r_escape and lambda_max must be valid numbers");
+  need(cfg.max_steps > 0 && cfg.max_samples >= 0, "max_steps must be > 0 and max_samples >= 0");
+  need(cfg.max_samples <= 1 || (cfg.dt_sample > 0 && std::isfinite(cfg.dt_sample)), "dt_sample must be positive");
+  for (const State& s : in.y0)
+    for (double v : s) need(std::isfinite(v), "initial states must be finite numbers");
+  // Step limits are lengths: scale them with the mass so that the same orbit costs the same in any unit.
+  if (m.M > 0 && m.M != 1) {
+    cfg.h0 *= m.M;
+    cfg.hmin *= m.M;
+    cfg.hmax *= m.M;
+    cfg.hfloor *= m.M;
+  }
   const int n = static_cast<int>(in.y0.size());
   const int ns = cfg.max_samples;
   Kokkos::View<double**, mem> y("y", n, kStateSize);

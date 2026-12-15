@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runtime selection of a compile-time metric type.
 #pragma once
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -26,9 +27,34 @@ inline cosmo::FLRW make_flrw(const MetricSpec& s) {
   return cosmo::FLRW::from_background(bg, s.t_min, s.t_max);
 }
 
+// Rejects parameters for which the named spacetime does not exist.
+inline void validate(const MetricSpec& s) {
+  auto need = [&](bool ok, const char* why) {
+    if (!ok) throw std::invalid_argument("metric " + s.name + ": " + why);
+  };
+  const bool hole = s.name == "schwarzschild" || s.name == "kerr" || s.name == "schwarzschild_de_sitter";
+  if (hole || s.name == "constant_density_star") need(std::isfinite(s.M) && s.M > 0, "the mass M must be positive and finite");
+  if (s.name == "kerr") need(std::abs(s.a) <= s.M, "|a| > M is a naked singularity, not a black hole");
+  if (s.name == "schwarzschild_de_sitter") {
+    need(std::isfinite(s.Lambda), "Lambda must be finite");
+    need(9 * s.Lambda * s.M * s.M < 1, "9 Lambda M^2 >= 1 has no static region (Nariai limit)");
+  }
+  if (s.name == "constant_density_star")
+    need(std::isfinite(s.R) && s.R > 2.25 * s.M, "no static star exists for R <= 9M/4 (Buchdahl limit)");
+  if (s.name == "kasner") {
+    const double* p = s.kasner;
+    need(std::abs(p[0] + p[1] + p[2] - 1) < 1e-9 && std::abs(p[0] * p[0] + p[1] * p[1] + p[2] * p[2] - 1) < 1e-9,
+         "vacuum needs sum p = 1 and sum p^2 = 1");
+  }
+  if (s.name == "flrw")
+    need(std::isfinite(s.t_min) && std::isfinite(s.t_max) && s.t_min > 0 && s.t_max > s.t_min,
+         "set the time range 0 < t_min < t_max (Mpc)");
+}
+
 // Calls f(metric) with the concrete metric type named by spec.
 template <class F>
 decltype(auto) with_metric(const MetricSpec& s, F&& f) {
+  validate(s);
   if (s.name == "minkowski") return f(Minkowski{0.0, 0.0});
   if (s.name == "schwarzschild") return f(Schwarzschild{s.M, 0.0});
   if (s.name == "kerr") return f(Kerr{s.M, s.a});

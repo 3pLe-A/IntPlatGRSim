@@ -10,8 +10,13 @@ namespace genrel::kerr {
 
 inline double horizon_plus(double M, double a) { return M + std::sqrt(M * M - a * a); }
 
-// Bardeen–Press–Teukolsky (1972) innermost stable circular orbit.
+// Bardeen–Press–Teukolsky (1972) innermost stable circular orbit.  "Prograde" means L_z > 0
+// for either sign of a, as everywhere in genrel, so for a < 0 it counter-rotates with the hole.
 inline double isco(double M, double a, bool prograde) {
+  if (a < 0) {
+    a = -a;
+    prograde = !prograde;
+  }
   const double chi = a / M;
   const double z1 = 1 + std::cbrt(1 - chi * chi) * (std::cbrt(1 + chi) + std::cbrt(1 - chi));
   const double z2 = std::sqrt(3 * chi * chi + z1 * z1);

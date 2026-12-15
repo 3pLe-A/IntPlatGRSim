@@ -129,7 +129,7 @@ void build_tetrad(const Metric& m, const CameraSpec& cam, double e[4][4]) {
     for (int i = 0; i < 4; ++i) u[i] = -gi[i][0];
   }
   const double nu = std::sqrt(-dot(u, u));
-  if (!(nu > 0)) throw std::runtime_error("camera 4-velocity is not timelike");
+  if (!(nu > 0)) throw std::invalid_argument("camera 4-velocity is not timelike");
   for (int i = 0; i < 4; ++i) e[0][i] = u[i] / nu;
   const double right[3] = {cam.look[1] * cam.up[2] - cam.look[2] * cam.up[1],
                            cam.look[2] * cam.up[0] - cam.look[0] * cam.up[2],
@@ -146,6 +146,7 @@ void build_tetrad(const Metric& m, const CameraSpec& cam, double e[4][4]) {
       }
     }
     const double nv = std::sqrt(dot(v, v));
+    if (!(nv > 1e-10)) throw std::invalid_argument("camera look and up directions must be non-zero and not parallel");
     for (int i = 0; i < 4; ++i) e[k + 1][i] = v[i] / nv;
   }
 }
@@ -160,6 +161,8 @@ struct Outputs {
 
 template <class Real, class Metric>
 double trace(const Metric& m, const CameraSpec& cam, const SceneSpec& sc, bool kerr_disk, double spin, Outputs out) {
+  // Page-Thorne's closed form is 0/0 at |a| = 1 (double root); this close to it the disk is unchanged.
+  spin = std::fmin(1 - 1e-8, std::fmax(-1 + 1e-8, spin));
   double e[4][4];
   build_tetrad(m, cam, e);
   const int W = cam.width, H = cam.height;
@@ -334,6 +337,10 @@ CameraSpec camera_at(const MetricSpec& m, double r, double incl_deg, double azim
 }
 
 Image raytrace(const MetricSpec& spec, const CameraSpec& cam, const SceneSpec& sc) {
+  validate(spec);
+  if (cam.width <= 0 || cam.height <= 0 || double(cam.width) * cam.height > 2.0e9)
+    throw std::invalid_argument("image width and height must be positive (at most 2e9 pixels)");
+  if (!(cam.fov_deg > 0 && cam.fov_deg < 180)) throw std::invalid_argument("field of view must be between 0 and 180 degrees");
   const int n = cam.width * cam.height;
   Outputs o{Kokkos::View<float**>("rgb", n, 3), Kokkos::View<uint8_t*>("cls", n), Kokkos::View<float*>("red", n),
             Kokkos::View<float*>("rhit", n), Kokkos::View<float**>("dir", n, 2), Kokkos::View<int*>("steps", n)};
@@ -352,18 +359,18 @@ Image raytrace(const MetricSpec& spec, const CameraSpec& cam, const SceneSpec& s
   auto rh = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), o.rhit);
   auto dir = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), o.dir);
   auto st = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), o.steps);
-  img.rgb.resize(3 * n);
+  img.rgb.resize(3 * size_t(n));
   img.cls.resize(n);
   img.redshift.resize(n);
   img.r_hit.resize(n);
-  img.dir.resize(2 * n);
+  img.dir.resize(2 * size_t(n));
   for (int i = 0; i < n; ++i) {
-    for (int c = 0; c < 3; ++c) img.rgb[3 * i + c] = rgb(i, c);
+    for (int c = 0; c < 3; ++c) img.rgb[3 * size_t(i) + c] = rgb(i, c);
     img.cls[i] = cls(i);
     img.redshift[i] = red(i);
     img.r_hit[i] = rh(i);
-    img.dir[2 * i] = dir(i, 0);
-    img.dir[2 * i + 1] = dir(i, 1);
+    img.dir[2 * size_t(i)] = dir(i, 0);
+    img.dir[2 * size_t(i) + 1] = dir(i, 1);
     img.total_steps += st(i);
   }
   return img;

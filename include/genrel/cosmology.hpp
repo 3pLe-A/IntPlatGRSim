@@ -50,8 +50,13 @@ struct Params {
 class Background {
  public:
   explicit Background(const Params& p = {}) : p_(p) {
-    if (p.Om + p.Or <= 0) throw std::invalid_argument("Background needs Om + Or > 0 (a big bang)");
+    for (double v : {p.H0, p.Om, p.Or, p.Ok, p.w0, p.wa})
+      if (!std::isfinite(v)) throw std::invalid_argument("Background: parameters must be finite");
+    if (!(p.H0 > 0)) throw std::invalid_argument("Background needs H0 > 0");
+    if (p.Om < 0 || p.Or < 0 || p.Om + p.Or <= 0)
+      throw std::invalid_argument("Background needs Om >= 0, Or >= 0 and Om + Or > 0 (a big bang)");
     h0_ = p.H0_inv_Mpc();
+    find_turnaround();
     const double du = (u1_ - u0_) / (nu_ - 1);
     t_.resize(nu_);
     eta_.resize(nu_);
@@ -64,15 +69,16 @@ class Background {
       eta_[j] = eta_[j - 1] + gl([&](double u) { return 1.0 / (std::exp(u) * H(std::exp(u))); }, ua, ub);
       if (!std::isfinite(t_[j])) throw std::runtime_error("H(a)^2 <= 0: recollapsing model not supported");
     }
-    const double a1 = std::exp(u1_);
-    eta_inf_ = eta_.back() + ((p.Ode() > 0 && p.w0 + p.wa < -1.0 / 3.0) ? 1.0 / (a1 * H(a1)) : INFINITY);
+    eta_inf_ = eta_.back() + eta_tail();
   }
 
   const Params& params() const { return p_; }
-  double E(double a) const {
-    const double de = p_.Ode() * std::pow(a, -3 * (1 + p_.w0 + p_.wa)) * std::exp(-3 * p_.wa * (1 - a));
-    return std::sqrt(p_.Or / (a * a * a * a) + p_.Om / (a * a * a) + p_.Ok / (a * a) + de);
+  double E2(double a) const {
+    const double O = p_.Ode();
+    const double de = O == 0 ? 0 : O * std::exp(-3 * ((1 + p_.w0 + p_.wa) * std::log(a) + p_.wa * (1 - a)));
+    return p_.Or / (a * a * a * a) + p_.Om / (a * a * a) + p_.Ok / (a * a) + de;
   }
+  double E(double a) const { return std::sqrt(E2(a)); }
   double H(double a) const { return h0_ * E(a); }  // 1/Mpc
   // Acceleration a''/a = -H0^2/2 sum_i O_i (1 + 3 w_i) rho_i
   double addot_over_a(double a) const {
@@ -88,8 +94,17 @@ class Background {
   double a_of_t(double t) const {
     // Newton in u = ln a with dt/du = 1/H; start from a bisection bracket on the table.
     int lo = 0, hi = nu_ - 1;
-    if (t <= t_[0]) return std::exp(u0_) * std::sqrt(t / t_[0]);
-    if (t >= t_.back()) throw std::out_of_range("t beyond table");
+    if (!(t > 0)) throw std::out_of_range("a_of_t: t must be positive");
+    if (t <= t_[0]) {  // before the table: invert the radiation + matter solution
+      double u = u0_ + (p_.Or > 0 ? 0.5 : 2.0 / 3.0) * std::log(t / t_[0]);
+      for (int it = 0; it < 50; ++it) {
+        const double du = (t_early(std::exp(u)) - t) * H(std::exp(u));
+        u -= du;
+        if (std::abs(du) < 1e-15) break;
+      }
+      return std::exp(u);
+    }
+    if (t >= t_.back()) throw std::out_of_range("a_of_t: t is beyond the table (a = " + std::to_string(a_max()) + ")");
     while (hi - lo > 1) {
       const int mid = (lo + hi) / 2;
       (t_[mid] <= t ? lo : hi) = mid;
@@ -120,9 +135,42 @@ class Background {
     if (std::abs(k) * chi * chi < 1e-12) return chi * (1 - k * chi * chi / 6);
     return k < 0 ? std::sinh(std::sqrt(-k) * chi) / std::sqrt(-k) : std::sin(std::sqrt(k) * chi) / std::sqrt(k);
   }
-  double a_max() const { return std::exp(u1_); }
+  double a_max() const { return std::exp(u1_); }  // largest tabulated scale factor
+  double t_max() const { return t_.back(); }
+  // Scale factor at which a recollapsing universe turns around (infinity if it expands for ever).
+  // The table then stops at 0.99 of it; the contracting half is the time-reverse.
+  double a_turnaround() const { return a_turn_; }
 
  private:
+  void find_turnaround() {
+    double prev = u0_;
+    for (int j = 0; j < nu_; ++j) {
+      const double u = u0_ + j * (u1_ - u0_) / (nu_ - 1);
+      if (!(E2(std::exp(u)) > 0)) {
+        double lo = prev, hi = u;
+        for (int it = 0; it < 60; ++it) (E2(std::exp(0.5 * (lo + hi))) > 0 ? lo : hi) = 0.5 * (lo + hi);
+        a_turn_ = std::exp(lo);
+        if (a_turn_ <= 1.02) throw std::invalid_argument("Background: H(a)^2 <= 0 before or at a = 1, no big bang connects to today");
+        u1_ = std::log(0.99 * a_turn_);
+        return;
+      }
+      prev = u;
+    }
+  }
+  // Conformal time from the end of the table to a = infinity.  Finite only if dark energy keeps
+  // accelerating the expansion for ever: w(a) -> -infinity for wa > 0, constant w0 for wa = 0;
+  // for wa < 0 the CPL density decays and matter or curvature takes over again.
+  double eta_tail() const {
+    if (std::isfinite(a_turn_) || p_.Ode() <= 0 || p_.wa < 0 || (p_.wa == 0 && p_.w0 >= -1.0 / 3.0)) return INFINITY;
+    double s = 0, u = u1_, f = 0;
+    for (int j = 0; j < 20000; ++j, u += 0.02) {  // to a = e^400 a_max at most
+      f = gl([&](double v) { const double q = E2(std::exp(v)); return std::isfinite(q) ? std::exp(-v) / (h0_ * std::sqrt(q)) : 0.0; }, u, u + 0.02);
+      s += f;
+      if (f < 1e-17 * s || u > 100) break;
+    }
+    if (p_.wa == 0 && f > 0) s += f / 0.02 * 2 / -(1 + 3 * p_.w0);  // remaining power law e^{(1 + 3w) u / 2}
+    return s;
+  }
   // Radiation + matter asymptotics at a -> 0 (exact for Ok = Ode = 0).
   double t_early(double a) const {
     const double Om = p_.Om, Or = p_.Or;
@@ -153,7 +201,9 @@ class Background {
   }
   template <class F>
   double interp(const std::vector<double>& tab, double a, F&& f) const {
+    if (!(a > 0)) throw std::out_of_range("scale factor must be positive (z > -1)");
     const double u = std::log(a);
+    if (u > u1_ + 1e-12) throw std::out_of_range("scale factor is beyond the table (a_max = " + std::to_string(a_max()) + ")");
     if (u < u0_) return (&tab == &t_) ? t_early(a) : eta_early(a);
     const double du = (u1_ - u0_) / (nu_ - 1);
     int j = std::min(nu_ - 2, static_cast<int>((u - u0_) / du));
@@ -166,7 +216,7 @@ class Background {
   double u0_ = std::log(1e-10), u1_ = std::log(1e3);
   int nu_ = 20001;
   std::vector<double> t_, eta_;
-  double eta_inf_;
+  double eta_inf_ = INFINITY, a_turn_ = INFINITY;
 };
 
 // FLRW metric in comoving Cartesian coordinates (t, x, y, z):
@@ -185,9 +235,11 @@ struct FLRW {
   Kokkos::View<double**, Kokkos::SharedSpace> tab;  // (n, 3): t, a, adot
 
   static FLRW from_background(const Background& bg, double t_min, double t_max, int n = 16384) {
+    if (!(t_min > 0 && t_max > t_min)) throw std::invalid_argument("flrw: need 0 < t_min < t_max");
     FLRW f;
     f.k = bg.params().k();
     f.n = n;
+    t_max = std::max(t_max, std::min(1.02 * t_max, bg.t_max() * (1 - 1e-9)));  // margin for steps that overshoot t_max
     f.lnt0 = std::log(t_min);
     f.dlnt = (std::log(t_max) - f.lnt0) / (n - 1);
     f.tab = Kokkos::View<double**, Kokkos::SharedSpace>("flrw_table", n, 3);
@@ -204,6 +256,8 @@ struct FLRW {
   template <class S>
   KOKKOS_INLINE_FUNCTION S scale(const S& t) const {
     const double tv = value(t);
+    // Outside the table a(t) is unknown: NaN makes the integrator stop with status "failed".
+    if (!(tv >= tab(0, 0) * (1 - 1e-9) && tv <= tab(n - 1, 0) * (1 + 1e-9))) return t * NAN;
     int j = static_cast<int>(Kokkos::floor((Kokkos::log(tv) - lnt0) / dlnt));
     j = j < 0 ? 0 : (j > n - 2 ? n - 2 : j);
     const double t0 = tab(j, 0), h = tab(j + 1, 0) - t0;

@@ -87,6 +87,8 @@ std::optional<State> state_from_constants(const Metric& m, double E, double L, d
   y[3] = X[2];
   for (int i = 0; i < 3; ++i) y[5 + i] = B[i] + pr * A[i];
   y[4] = -E;
+  for (double v : y)
+    if (!std::isfinite(v)) return std::nullopt;  // e.g. on the axis with L != 0
   return y;
 }
 
