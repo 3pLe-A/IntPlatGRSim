@@ -230,6 +230,18 @@ def bad_memory():
     must_raise("invariants() with no numbers (segfaults if unchecked)", lambda: c.invariants(spec(), []))
 
 
+def very_long():
+    """1e7 M: growth law of the errors, and whether orbits stay what they are."""
+    for nm, a, p, e, inc in (("bound e = 0.5, a = 0.9, inclined", 0.9, 8.0, 0.5, 0.9), ("near-extremal a = 0.998, e = 0.1", 0.998, 4.0, 0.1, 0.3), ("wide e = 0.9", 0.5, 40.0, 0.9, 0.5)):
+        S = spec(a=a); E, L, Q = c.kerr.constants_from_pei(1.0, a, p, e, inc)
+        y = c.state_from_constants(S, E, L, Q, 1.0, p / (1 - e) * 0.999, pi / 2, 0.0, -1, 1)
+        for rt in (1e-10, 1e-12):
+            tr, sec = run(S, [y], cfg(1e7, 1001, rt, rt * 1e-2, max_steps=2_000_000_000)); s = tr[0].states
+            I = np.array([c.invariants(S, list(v)) for v in s]); d = np.abs(I - I[0]); n = len(s)
+            pw = math.log10(max(d[n - 1, 0], 1e-18) / max(d[n // 10, 0], 1e-18)) if n > 10 else float("nan")
+            rec(f"1e7 M, {nm}, rtol {rt:g}", tr[0].status, note=f"{tr[0].steps} steps {sec:.0f}s; |dH| {d[-1,0]:.1e} |dE| {d[-1,1]:.1e} |dLz| {d[-1,2]:.1e} |dQ| {d[-1,3]:.1e}; |dH| grows as t^{pw:.2f}")
+
+
 def star_convergence():
     """Is the energy error of surface-crossing orbits ordinary Runge-Kutta drift (shrinks with the tolerance)?"""
     for nm, S, x, v in (("star, crosses the surface", spec("constant_density_star", R=4.0), 8, 0.01), ("star, stays outside", spec("constant_density_star", R=4.0), 12, 0.28),
@@ -261,6 +273,6 @@ def determinism():
 
 if __name__ == "__main__":
     import sys
-    allf = [bad_memory, flrw_unset, star_convergence, bad_input, overspin, extremal, horizon_throat, axis_ring_horizon, sds_star_kasner, lyapunov, separatrix, ultra_relativistic, scale_invariance, determinism, long_term]
+    allf = [bad_memory, flrw_unset, star_convergence, bad_input, overspin, extremal, horizon_throat, axis_ring_horizon, sds_star_kasner, lyapunov, separatrix, ultra_relativistic, scale_invariance, determinism, long_term, very_long]
     for f in allf:
         if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]: guard(f)
