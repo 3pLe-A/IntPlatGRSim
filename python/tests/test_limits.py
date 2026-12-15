@@ -124,3 +124,14 @@ def test_background_domain():
     for k in (dict(H0=-70.0), dict(H0=0.0), dict(Om=float("nan")), dict(w0=float("inf"))):
         with pytest.raises(ValueError):
             genrel.Background(cosmo(**k))
+
+
+def test_calls_after_finalize_raise_instead_of_aborting():
+    import subprocess
+    import sys
+
+    code = ("from genrel import _core as c\nc.finalize()\nn = 0\n"
+            "for f in (lambda: c.integrate(c.MetricSpec('kerr'), [[0,10,0,0,-1,0,.2,0]], c.IntegratorConfig()),"
+            " lambda: c.raytrace(c.MetricSpec('kerr'), c.CameraSpec()), c.initialize):\n"
+            "    try: f()\n    except RuntimeError: n += 1\nassert n == 3")
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0

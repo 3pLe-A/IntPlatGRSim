@@ -80,3 +80,30 @@ def test_noise_psd_and_snr():
     mf = det.matched_filter_snr(h["H1"] + n, h["H1"], srate, "H1")
     print(f"optimal SNR {rho:.2f}, matched-filter SNR in noise {mf:.2f}")
     assert abs(mf - rho) < 3.5  # fluctuates by ~1 sigma around the optimal value
+
+
+def test_eccentricity_is_never_ignored():
+    import pytest
+    from dataclasses import replace
+    b = wf.Binary(m1=36, m2=29, ecc=0.3)
+    for ap in ("IMRPhenomXPHM", "SEOBNRv5PHM", "NRSur7dq4"):
+        with pytest.raises(ValueError, match="eccentricity"):
+            wf.polarizations(b, ap)
+    e, c = (wf.polarizations(x, "SEOBNRv5EHM")[1] for x in (b, replace(b, ecc=0.0)))
+    assert wf.mismatch(e, c, 4096) > 0.05  # eccentricity visibly changes the signal
+
+
+def test_projection_is_band_limited_and_warns_when_cutting():
+    import pytest
+    fs, b = 4096, wf.Binary()
+    t = np.arange(-4 * fs, fs // 2) / fs
+    for f in (500.0, 1500.0):
+        pulse = lambda x: np.sin(2 * np.pi * f * x) * np.exp(-((x + 1.0) ** 2) / 0.05)
+        g, o = wf.project(b, t, pulse(t), 0 * t, ("H1",), fs)
+        x = g - b.tc - np.array([det.delay("H1", b.ra, b.dec, s) for s in g[:: fs // 4]]).repeat(fs // 4)
+        fp = det.antenna("H1", b.ra, b.dec, b.psi, b.tc - 1.0)[0]
+        assert np.linalg.norm(o["H1"] - fp * pulse(x)) < 2e-3 * np.linalg.norm(o["H1"])
+    with pytest.warns(RuntimeWarning, match="raise duration"):
+        wf.project(b, np.arange(-60 * fs, fs) / fs, np.ones(61 * fs), np.ones(61 * fs), ("H1",), fs)
+    with pytest.warns(RuntimeWarning, match="Nyquist"):
+        wf.polarizations(wf.Binary(m1=1.4, m2=1.4), "IMRPhenomXPHM", 4096, 200.0)

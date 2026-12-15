@@ -9,7 +9,8 @@ Masses are detector-frame solar masses, distances in Mpc, angles in radians.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import warnings
+from dataclasses import dataclass
 
 import numpy as np
 import lal
@@ -47,8 +48,26 @@ class Binary:
         return (self.m1 * self.chi1[2] + self.m2 * self.chi2[2]) / (self.m1 + self.m2)
 
 
+def _check(b: Binary, approximant, srate):
+    """Refuse parameters the model would silently ignore; warn when the merger cannot be sampled."""
+    if not 0 <= b.ecc < 1:
+        raise ValueError("eccentricity must satisfy 0 <= e < 1")
+    if b.ecc and approximant not in ECCENTRIC:
+        raise ValueError(f"{approximant} is a quasi-circular model and would ignore the eccentricity e = {b.ecc}; "
+                         f"use one of {ECCENTRIC}")
+    f_ring = 0.085 / ((b.m1 + b.m2) * lal.MTSUN_SI)  # ~ (2,2) ringdown of a remnant with spin 0.7
+    if f_ring > srate / 2:
+        warnings.warn(f"the merger-ringdown (~{f_ring:.0f} Hz) lies above the Nyquist frequency {srate / 2:.0f} Hz "
+                      "and is missing from the waveform; raise srate", RuntimeWarning, stacklevel=3)
+
+
+# Models that really use Binary.ecc (the eccentricity at f_min, with zero relativistic anomaly).
+ECCENTRIC = ("SEOBNRv5EHM",)
+
+
 def _seob_params(b: Binary, approximant, srate, f_min):
-    return {
+    extra = {"eccentricity": b.ecc, "rel_anomaly": 0.0} if approximant in ECCENTRIC else {}
+    return extra | {
         "mass1": b.m1, "mass2": b.m2,
         "spin1x": b.chi1[0], "spin1y": b.chi1[1], "spin1z": b.chi1[2],
         "spin2x": b.chi2[0], "spin2y": b.chi2[1], "spin2z": b.chi2[2],
@@ -59,6 +78,7 @@ def _seob_params(b: Binary, approximant, srate, f_min):
 
 def polarizations(b: Binary, approximant="IMRPhenomXPHM", srate=4096, f_min=20.0):
     """Time-domain (t, h+, hx) in the source frame; t = 0 at the waveform peak."""
+    _check(b, approximant, srate)
     if approximant.startswith("SEOBNRv5"):
         from pyseobnr.generate_waveform import GenerateWaveform
         hp, hc = GenerateWaveform(_seob_params(b, approximant, srate, f_min)).generate_td_polarizations()
@@ -74,6 +94,7 @@ def polarizations(b: Binary, approximant="IMRPhenomXPHM", srate=4096, f_min=20.0
 def modes(b: Binary, approximant="IMRPhenomXPHM", srate=4096, f_min=20.0, lmax=4):
     """Dict {(l, m): complex h_lm(t)} at distance b.distance, plus the time array.
     h+ - i hx = sum_lm h_lm  -2Y_lm(iota, pi/2 - phase)."""
+    _check(b, approximant, srate)
     if approximant.startswith("SEOBNRv5"):
         from pyseobnr.generate_waveform import GenerateWaveform
         gen = GenerateWaveform(_seob_params(b, approximant, srate, f_min))
@@ -105,15 +126,34 @@ def sum_modes(hlm: dict, theta, phi):
 
 def project(b: Binary, t, hp, hc, ifos=("H1", "L1", "V1", "K1"), srate=4096, duration=8.0, post=2.0):
     """Detector strains on a common GPS grid [tc - duration + post, tc + post).
-    Applies antenna patterns at the arrival time and the light-travel delay."""
+
+    The antenna pattern and light-travel delay follow the Earth's rotation through the signal.
+    The waveform is resampled band-limited (8x FFT upsampling, then a cubic spline), because
+    linear interpolation loses 2% at 500 Hz and 18% at 1500 Hz for 4096 Hz data."""
+    from scipy.interpolate import CubicSpline
+    from scipy.signal import resample
     n = int(duration * srate)
     grid = b.tc - duration + post + np.arange(n) / srate
+    lost = np.hypot(hp, hc)[t < post - duration - 0.03]
+    if lost.size and lost.max() > 1e-3 * np.hypot(hp, hc).max():
+        warnings.warn(f"the signal starts {-t[0]:.1f} s before merger but the window keeps only {duration - post:.1f} s; "
+                      "raise duration to keep all of it", RuntimeWarning, stacklevel=2)
+    keep = t > post - duration - 1.0  # nothing earlier can reach the window
+    t, hp, hc = t[keep], hp[keep], hc[keep]
+    step, pad, up = t[1] - t[0], 64, 8
+    m = len(t) + 2 * pad
+    tu = t[0] - pad * step + np.arange(m * up) * step / up
+    sp, sc = (CubicSpline(tu, resample(np.pad(h, pad), m * up)) for h in (hp, hc))
+    nodes = np.linspace(grid[0], grid[-1], max(4, int(duration / 10) + 4))  # smooth over 10 s
     out = {}
     for ifo in ifos:
-        dt = det.delay(ifo, b.ra, b.dec, b.tc)
-        fp, fc = det.antenna(ifo, b.ra, b.dec, b.psi, b.tc)
-        h = fp * hp + fc * hc
-        out[ifo] = np.interp(grid - (b.tc + dt), t, h, left=0.0, right=0.0)
+        dt = CubicSpline(nodes, [det.delay(ifo, b.ra, b.dec, x) for x in nodes])(grid)
+        F = CubicSpline(nodes, [det.antenna(ifo, b.ra, b.dec, b.psi, x) for x in nodes])(grid)
+        x = grid - b.tc - dt
+        on = (x >= t[0]) & (x <= t[-1])
+        s = np.zeros(n)
+        s[on] = F[on, 0] * sp(x[on]) + F[on, 1] * sc(x[on])
+        out[ifo] = s
     return grid, out
 
 
