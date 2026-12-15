@@ -31,3 +31,5 @@ else:
 __all__ = ["CameraSpec", "SceneSpec", "camera_at", "raytrace", "Background", "CosmoParams", "IntegratorConfig", "MetricSpec", "RenderOptions", "Trajectory",
            "MPC_TO_GYR", "device_name", "integrate", "invariants", "kerr", "read_trajectories", "render_movie",
            "state_from_constants", "state_from_velocity", "write_trajectories"]
+if _core is not None and _core.has_class:
+    __all__ += ["PerturbationOptions", "Perturbations"]
