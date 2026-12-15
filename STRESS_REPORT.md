@@ -139,7 +139,7 @@ returns the contracting branch; the expanding one is its time reverse.
 | test | result |
 |---|---|
 | strict warnings (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion`) | 58 warnings, all reviewed and harmless (exact integer conversions, unused fields, one shadowed variable; several come from headers of other projects) |
-| AddressSanitizer + UBSan, 29 C++ tests | clean |
+| AddressSanitizer + UBSan, all 30 C++ tests on the final code | clean |
 | CUDA compute-sanitizer, memcheck and initcheck, 5 programs | 0 errors |
 | 20 000 random Python calls | no crash |
 | leaks over 100 000 calls | none |
