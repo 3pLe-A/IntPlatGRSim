@@ -102,3 +102,29 @@ def test_schwarzschild_interior_satisfies_tov():
 def test_ltb_parabolic_dust():
     s = solve(build(Assumptions("ltb", "dust")))
     assert s.certified
+
+
+def test_identify_reads_parameters_and_rejects_impostors():
+    r, th, M, rho, R = sg.var("r th M rho R")
+    sph = lambda A, B: [[-A, 0, 0, 0], [0, B, 0, 0], [0, 0, r**2, 0], [0, 0, 0, (r * sg.sin(th)) ** 2]]
+    A = 1 - 6 / r + 4 / r**2 - sg.SR(3) / 100 * r**2
+    [(name, fit)] = identify(sph(A, 1 / A), "spherical", SPHERICAL)
+    assert name == "Reissner-Nordstrom-de Sitter"
+    assert {str(k): v for k, v in fit.items()} == {"M_c": 3, "Q_c": 2, "Lambda_c": sg.QQ(9) / 100}
+    # the right g_rr with a wrong g_tt must not be called Schwarzschild
+    assert identify(sph(sg.SR(1), 1 / (1 - 2 * M / r)), "spherical", SPHERICAL) == []
+    # constant-density star with rho = 1/100, R = 2
+    q = sg.SR(1) / 100
+    u, s = sg.sqrt(1 - 8 * sg.pi * q * r**2 / 3), sg.sqrt(1 - 8 * sg.pi * q * 4 / 3)
+    [(name, fit)] = identify(sph((3 * s / 2 - u / 2) ** 2, 1 / u**2), "spherical", SPHERICAL)
+    assert name.startswith("Schwarzschild interior")
+    assert {str(k): float(v) for k, v in fit.items()} == pytest.approx({"rho_c": 0.01, "R_c": 2.0})
+
+
+def test_static_invariants_agree_with_the_tensor_calculation():
+    from genrel.symbolic.identify import _static_invariants, _static_spherical, invariants
+    r = sg.var("r")
+    g = _static_spherical((1 + r**2 / 7) ** 2, 1 + r / 5)  # no symmetry between g_tt and g_rr, not a solution
+    a, b = _static_invariants(g, r), invariants(g, SPHERICAL)
+    for k in ("R", "Ric2", "K", "Weyl2"):
+        assert (a[k] - b[k]).simplify_full().is_zero()
