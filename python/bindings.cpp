@@ -39,9 +39,16 @@ Array2 to_numpy(const std::vector<State>& s) {
   return Array2(buf, {s.size(), size_t(kStateSize)}, owner);
 }
 
+// Kokkos aborts the process when used outside its lifetime; Python deserves an exception.
+void need_engine() {
+  if (!Kokkos::is_initialized() || Kokkos::is_finalized())
+    throw std::runtime_error("the genrel engine is not running (initialize() missing, or finalize() was called)");
+}
+
 std::vector<Trajectory> integrate(const MetricSpec& spec, const std::vector<std::vector<double>>& y0,
                                   const std::vector<std::string>& labels, const std::vector<double>& mu2,
                                   const IntegratorConfig& cfg, const std::string& device, double* seconds) {
+  need_engine();
   if (device != "cpu" && device != "gpu") throw std::invalid_argument("device must be 'cpu' or 'gpu'");
   BatchInput in;
   for (size_t i = 0; i < y0.size(); ++i) {
@@ -68,6 +75,7 @@ NB_MODULE(_core, m) {
   m.doc() = "genrel C++/Kokkos engine (geodesics, cosmology, HDF5, movies)";
 
   m.def("initialize", []() {
+    if (Kokkos::is_finalized()) throw std::runtime_error("the engine was finalized and cannot restart in this process");
     if (!Kokkos::is_initialized()) Kokkos::initialize();
   });
   m.def("finalize", []() {
@@ -187,6 +195,7 @@ NB_MODULE(_core, m) {
       .def_rw("a", &MetricSpec::a)
       .def_rw("Lambda", &MetricSpec::Lambda)
       .def_rw("R", &MetricSpec::R)
+      .def_rw("T0", &MetricSpec::T0)
       .def_prop_rw(
           "kasner", [](const MetricSpec& s) { return std::vector<double>{s.kasner[0], s.kasner[1], s.kasner[2]}; },
           [](MetricSpec& s, const std::vector<double>& p) {
@@ -249,6 +258,7 @@ NB_MODULE(_core, m) {
       [](const MetricSpec& spec, const std::vector<double>& x, const std::vector<double>& v, double mu2, double t0) {
         if (x.size() != 3 || v.size() != 3) throw std::invalid_argument("x and v need 3 components");
         const double xx[3] = {x.at(0), x.at(1), x.at(2)}, vv[3] = {v.at(0), v.at(1), v.at(2)};
+        if (spec.name == "flrw") need_engine();  // its table lives in Kokkos memory
         return with_metric(spec, [&](const auto& m) { return as_vec(state_from_velocity(m, xx, vv, mu2, t0)); });
       },
       "spec"_a, "x"_a, "v"_a, "mu2"_a = 1.0, "t0"_a = 0.0);
@@ -258,6 +268,7 @@ NB_MODULE(_core, m) {
         if (y.size() != kStateSize) throw std::invalid_argument("a state needs 8 components");
         State s{};
         std::copy(y.begin(), y.end(), s.begin());
+        if (spec.name == "flrw") need_engine();
         const Invariants I = with_metric(spec, [&](const auto& m) { return invariants(m, s.data()); });
         return std::vector<double>{I.H, I.E, I.Lz, I.Q};
       },
@@ -314,6 +325,7 @@ NB_MODULE(_core, m) {
   m.def(
       "raytrace",
       [](const MetricSpec& spec, const CameraSpec& cam, const SceneSpec& sc) {
+        need_engine();
         Image img;
         {
           nb::gil_scoped_release release;

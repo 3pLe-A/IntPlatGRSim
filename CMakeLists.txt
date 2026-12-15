@@ -88,7 +88,7 @@ if(BUILD_TESTING)
   foreach(t metric_identity schwarzschild_isco kerr_isco photon_sphere perihelion conservation cpu_gpu hdf5_roundtrip
             cosmo_analytic flrw_redshift kasner sds star_tov
             shadow_schwarzschild shadow_kerr deflection disk fp32_vs_fp64
-            frame_dragging geodetic lense_thirring tidal surfaces)
+            frame_dragging geodetic lense_thirring tidal surfaces collapse)
     add_test(NAME ${t} COMMAND genrel_tests ${t})
   endforeach()
 endif()

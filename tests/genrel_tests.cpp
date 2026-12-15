@@ -815,6 +815,82 @@ void test_special_surfaces() {
   CHECK_CLOSE(T.photon_pro, 3.0, 1e-6, "SdS photon sphere 3M");
 }
 
+// Oppenheimer–Snyder collapse: field equations, free fall, horizon formation, late-time redshift.
+void test_collapse() {
+  const OppenheimerSnyder m{1.0, 0.0, 0.0};
+  double wi = 0, wvac = 0, wdust = 0;
+  const double pts[6][4] = {{-20, 3, 2, 1}, {-20, 12, 5, -4}, {-3, 0.5, 0.4, 0.3}, {-3, 4, 1, 1}, {-1, 0.5, -0.2, 0.1}, {5, 1.2, 0.9, 0.4}};
+  for (const auto& x : pts) {
+    double g[4][4], gi[4][4], R[4][4][4][4];
+    m.lower(x, g);
+    m.inverse(x, gi);
+    riemann(m, x, R);
+    const double Rs = m.surface_radius(x[0]), rho = m.radius(x) < Rs ? 3 / (4 * kPi * Rs * Rs * Rs) : 0.0;
+    for (int i = 0; i < 4; ++i)
+      for (int j = 0; j < 4; ++j) {
+        double s = 0, ric = 0;
+        for (int k = 0; k < 4; ++k) {
+          s += g[i][k] * gi[k][j];
+          ric += R[k][i][k][j];
+        }
+        wi = std::max(wi, std::abs(s - (i == j)));
+        // dust: R_ab = 8 pi rho (u_a u_b + g_ab / 2), u_a = (-1, 0, 0, 0)
+        const double want = 8 * kPi * rho * ((i == 0 && j == 0 ? 1.0 : 0.0) + 0.5 * g[i][j]);
+        (rho > 0 ? wdust : wvac) = std::max(rho > 0 ? wdust : wvac, std::abs(ric - want) / (rho > 0 ? 8 * kPi * rho : 1));
+      }
+  }
+  CHECK_CLOSE(wi, 0.0, 1e-13, "g_{ab} g^{bc} = delta inside, outside, after collapse");
+  CHECK_CLOSE(wvac, 0.0, 1e-8, "vacuum field equations outside the star");
+  CHECK_CLOSE(wdust, 0.0, 1e-7, "field equations with dust inside (relative)");
+  // A particle released with the dust just outside the surface follows R(T) to the singularity.
+  {
+    const double T = -20, R0 = m.surface_radius(T) * (1 + 1e-9), x[4] = {T, R0, 0, 0};
+    State y{};
+    y[0] = T;
+    y[1] = R0;
+    y[4] = -1;  // u_a = -dT
+    double w = 0;
+    step_loop(m, y, -0.05, 1e-12, [&](const double*, const double*, const double* y1, const double*, double) {
+      w = std::max(w, std::abs(m.radius(y1) / m.surface_radius(y1[0]) - 1)); });
+    (void)x;
+    CHECK_CLOSE(w, 0.0, 1e-6, "free fall follows R = (9M/2)^{1/3} (T0 - T)^{2/3}");
+  }
+  // The event horizon starts at the centre before the surface reaches 2M, and is a light ray.
+  {
+    const double s2 = 4.0 / 3, c = std::cbrt(s2) + 2 / (3 * std::cbrt(s2 * s2)), T = -0.9 * c * c * c, r = m.event_horizon(T);
+    State y{};
+    y[0] = T;
+    y[1] = r;
+    y[4] = -(1 - 2.0 / 3 * r / -T);  // outgoing radial null ray: p_r = 1, p_T = -(1 - v)
+    y[5] = 1;
+    double w = 0;
+    step_loop(m, y, -0.2, 1e-13, [&](const double*, const double*, const double* y1, const double*, double) {
+      w = std::max(w, std::abs(m.radius(y1) - m.event_horizon(y1[0]))); });
+    CHECK_CLOSE(w, 0.0, 1e-8, "event-horizon formula follows a traced light ray to r = 2M");
+    CHECK_CLOSE(m.event_horizon(-c * c * c), 0.0, 1e-12, "the event horizon starts at the centre");
+    CHECK_TRUE(c * c * c > s2, "... before the surface crosses r = 2M");
+  }
+  // A distant observer sees the star fade exponentially: g ~ exp(-t / 4M).
+  {
+    MetricSpec s;
+    s.name = "oppenheimer_snyder";
+    CameraSpec cam = camera_at(s, 40, 90, 0, 1.0, 9, 9);
+    SceneSpec sc;
+    sc.fp32 = false;
+    sc.rtol = 1e-11;
+    double g[2], r[2];
+    for (int k = 0; k < 2; ++k) {
+      cam.pos[0] = 94 + 16 * k;  // redshift already > 1000: the law is asymptotic, corrections ~ g
+      const Image im = raytrace(s, cam, sc);
+      g[k] = im.redshift[40];
+      r[k] = im.r_hit[40];
+      CHECK_TRUE(im.cls[40] == kPixDisk, "the line of sight still ends on the star");
+    }
+    CHECK_CLOSE(std::log(g[0] / g[1]) / 16, 0.25, 1e-3, "surface fades as exp(-t / 4M)");
+    CHECK_CLOSE(r[1], 2.0, 0.02, "the last light comes from r = 2M");
+  }
+}
+
 int main(int argc, char** argv) {
   Kokkos::ScopeGuard guard(argc, argv);
   std::map<std::string, std::function<void()>> tests = {
@@ -829,7 +905,7 @@ int main(int argc, char** argv) {
       {"disk", test_disk_redshift_and_flux},     {"fp32_vs_fp64", test_fp32_vs_fp64},
       {"frame_dragging", test_frame_dragging},   {"geodetic", test_geodetic_precession},
       {"lense_thirring", test_lense_thirring},   {"tidal", test_tidal_fields},
-      {"surfaces", test_special_surfaces}};
+      {"surfaces", test_special_surfaces},      {"collapse", test_collapse}};
   for (int i = 1; i < argc; ++i) {
     if (argv[i][0] == '-') continue;  // Kokkos options
     auto it = tests.find(argv[i]);

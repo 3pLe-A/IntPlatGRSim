@@ -160,9 +160,10 @@ struct Outputs {
 };
 
 template <class Real, class Metric>
-double trace(const Metric& m, const CameraSpec& cam, const SceneSpec& sc, bool kerr_disk, double spin, Outputs out) {
+double trace(Metric m, const CameraSpec& cam, const SceneSpec& sc, bool kerr_disk, double spin, Outputs out) {
   // Page-Thorne's closed form is 0/0 at |a| = 1 (double root); this close to it the disk is unchanged.
   spin = std::fmin(1 - 1e-8, std::fmax(-1 + 1e-8, spin));
+  if constexpr (requires { m.exterior_only; }) m.exterior_only = true;
   double e[4][4];
   build_tetrad(m, cam, e);
   const int W = cam.width, H = cam.height;
@@ -265,6 +266,40 @@ double trace(const Metric& m, const CameraSpec& cam, const SceneSpec& sc, bool k
               blackbody(9000.0 * gfac * Kokkos::pow(F, 0.25), bc);
               const float lum = float(I * 1.3);
               for (int c = 0; c < 3; ++c) col[c] = bc[c] / (0.2126f * bc[0] + 0.7152f * bc[1] + 0.0722f * bc[2] + 1e-6f) * lum;
+              red = float(gfac);
+              rh_out = float(r);
+              cls = kPixDisk;
+              break;
+            }
+          }
+          if constexpr (requires { m.surface_radius(0.0); }) {
+            // Opaque collapsing star: stop where the past-directed ray meets the surface.
+            auto outside = [&](const Real* q) {
+              const double xq[4] = {double(q[0]), double(q[1]), double(q[2]), double(q[3])};
+              return m.radius(xq) > m.surface_radius(xq[0]);
+            };
+            if (!outside(y1)) {
+              Real lo = 0, hi = h, ym[8], km[8];
+              for (int it = 0; it < 30; ++it) {
+                const Real mid = Real(0.5) * (lo + hi);
+                dopri5_step(m, y, k1, mid, ym, km, Real(1), Real(1));
+                (outside(ym) ? lo : hi) = mid;
+              }
+              dopri5_step(m, y, k1, lo, ym, km, Real(1), Real(1));
+              double xc[4], u[4], Eem = 0, kn = 0;
+              for (int i = 0; i < 4; ++i) xc[i] = double(ym[i]);
+              m.dust_velocity(xc, u);
+              for (int i = 0; i < 4; ++i) Eem += double(ym[4 + i]) * u[i];
+              const double r = m.radius(xc), gfac = 1.0 / Eem;
+              for (int i = 1; i < 4; ++i) kn += double(ym[4 + i]) * xc[i] / (r * Eem);
+              const double mu = Kokkos::fmin(1.0, Kokkos::fabs(kn));  // emission angle in the dust frame
+              const double th = Kokkos::acos(Kokkos::fmin(1.0, Kokkos::fmax(-1.0, xc[3] / r))), ph = Kokkos::atan2(xc[2], xc[1]);
+              const double tex = 0.85 + 0.15 * Kokkos::cos(12 * th) * Kokkos::cos(12 * ph);
+              float bc[3];
+              blackbody(6000.0 * gfac, bc);
+              const double I = gfac * gfac * gfac * gfac * (0.4 + 0.6 * mu) * tex * exposure;
+              for (int c = 0; c < 3; ++c)
+                col[c] = bc[c] / (0.2126f * bc[0] + 0.7152f * bc[1] + 0.0722f * bc[2] + 1e-6f) * float(I);
               red = float(gfac);
               rh_out = float(r);
               cls = kPixDisk;

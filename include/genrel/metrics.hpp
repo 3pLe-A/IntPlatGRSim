@@ -256,4 +256,80 @@ struct ConstantDensityStar {
   KOKKOS_INLINE_FUNCTION double horizon_radius() const { return 0.0; }
 };
 
+// Oppenheimer–Snyder collapse of a ball of dust that starts from rest at infinity, in
+// Painlevé–Gullstrand coordinates built on the dust's proper time T (one regular chart for the
+// star, the exterior and the black hole):
+//   ds^2 = -dT^2 + sum_i (dx^i + v n^i dT)^2,   v = sqrt(2 m(r, T) / r),
+//   m = M (r/R)^3 inside the surface R(T) = (9M/2)^{1/3} (T0 - T)^{2/3}, m = M outside.
+// Inside, v n^i = (2/3) x^i / (T0 - T).  For T >= T0 the dust has reached r = 0.
+struct OppenheimerSnyder {
+  static constexpr const char* name = "oppenheimer_snyder";
+  double M = 1.0, a = 0.0, T0 = 0.0;
+  // Continue the vacuum field into the star: for rays that stop at its opaque surface, where the
+  // density jump would otherwise drive the adaptive step to zero.
+  bool exterior_only = false;
+  KOKKOS_INLINE_FUNCTION double surface_radius(double T) const {
+    return T < T0 ? Kokkos::cbrt(4.5 * M * (T0 - T) * (T0 - T)) : 0.0;
+  }
+  // Shift vector v n^i.
+  template <class S>
+  KOKKOS_INLINE_FUNCTION void shift(const S* x, S b[3]) const {
+    const S r2 = x[1] * x[1] + x[2] * x[2] + x[3] * x[3];
+    const double R = surface_radius(value(x[0]));
+    S q;
+    if (!exterior_only && value(r2) < R * R) {
+      q = (2.0 / 3.0) / (T0 - x[0]);
+    } else {
+      const S r = gsqrt(r2);
+      q = gsqrt(2.0 * M / r) / r;
+    }
+    for (int i = 0; i < 3; ++i) b[i] = q * x[i + 1];
+  }
+  template <class S>
+  KOKKOS_INLINE_FUNCTION void inverse(const S* x, S gi[4][4]) const {
+    S b[3];
+    shift(x, b);
+    gi[0][0] = S(-1.0);
+    for (int i = 0; i < 3; ++i) {
+      gi[0][i + 1] = b[i];
+      gi[i + 1][0] = b[i];
+      for (int j = 0; j < 3; ++j) {
+        S v = -(b[i] * b[j]);
+        if (i == j) v = v + 1.0;
+        gi[i + 1][j + 1] = v;
+      }
+    }
+  }
+  template <class S>
+  KOKKOS_INLINE_FUNCTION void lower(const S* x, S g[4][4]) const {
+    S b[3];
+    shift(x, b);
+    g[0][0] = b[0] * b[0] + b[1] * b[1] + b[2] * b[2] - 1.0;
+    for (int i = 0; i < 3; ++i) {
+      g[0][i + 1] = b[i];
+      g[i + 1][0] = b[i];
+      for (int j = 0; j < 3; ++j) g[i + 1][j + 1] = S(i == j ? 1.0 : 0.0);
+    }
+  }
+  // Four-velocity of the freely falling dust (also of infalling observers outside).
+  KOKKOS_INLINE_FUNCTION void dust_velocity(const double* x, double u[4]) const {
+    double b[3];
+    shift(x, b);
+    u[0] = 1;
+    for (int i = 0; i < 3; ++i) u[i + 1] = -b[i];
+  }
+  KOKKOS_INLINE_FUNCTION double radius(const double* x) const {
+    return Kokkos::sqrt(x[1] * x[1] + x[2] * x[2] + x[3] * x[3]);
+  }
+  KOKKOS_INLINE_FUNCTION double horizon_radius() const { return 0.0; }  // forms during the collapse
+  // Event horizon: the last outgoing light ray that stays at r = 2M once the star is inside.
+  KOKKOS_INLINE_FUNCTION double event_horizon(double T) const {
+    const double s = T0 - T, s2 = 4.0 * M / 3.0;  // the surface crosses 2M at T0 - T = 4M/3
+    if (s <= s2) return 2.0 * M;
+    // Inside: dr/dT = 1 - (2/3) r/(T0 - T) gives r = 3 (T0-T)^{2/3} [c - (T0-T)^{1/3}].
+    const double c = Kokkos::cbrt(s2) + 2.0 * M / (3.0 * Kokkos::cbrt(s2 * s2));
+    return Kokkos::fmax(0.0, 3.0 * Kokkos::cbrt(s * s) * (c - Kokkos::cbrt(s)));
+  }
+};
+
 }  // namespace genrel

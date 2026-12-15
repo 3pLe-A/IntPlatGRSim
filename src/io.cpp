@@ -94,7 +94,7 @@ void write_trajectories(const std::string& path, const TrajectoryFile& f,
         {"Lambda", m.Lambda},       {"R", m.R},           {"kasner_p1", m.kasner[0]}, {"kasner_p2", m.kasner[1]},
         {"kasner_p3", m.kasner[2]}, {"H0", m.cosmo.H0},   {"Om", m.cosmo.Om},         {"Or", m.cosmo.Or},
         {"Ok", m.cosmo.Ok},         {"w0", m.cosmo.w0},   {"wa", m.cosmo.wa},         {"t_min", m.t_min},
-        {"t_max", m.t_max}};
+        {"t_max", m.t_max},         {"T0", m.T0}};
     for (auto& [k, v] : kv) attr_num<double>(mg, k, v, H5T_NATIVE_DOUBLE);
     H5Gclose(mg);
   }
@@ -198,6 +198,7 @@ TrajectoryFile read_trajectories(const std::string& path) {
     m.cosmo.wa = g("wa");
     m.t_min = g("t_min");
     m.t_max = g("t_max");
+    m.T0 = g("T0");
     H5Gclose(mg);
   }
   hid_t root = H5Gopen2(file, "trajectories", H5P_DEFAULT);

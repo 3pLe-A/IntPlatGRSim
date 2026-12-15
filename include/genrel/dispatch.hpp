@@ -12,11 +12,12 @@ namespace genrel {
 
 struct MetricSpec {
   // minkowski | schwarzschild | kerr | schwarzschild_de_sitter | kasner |
-  // constant_density_star | flrw
+  // constant_density_star | flrw | oppenheimer_snyder
   std::string name = "kerr";
   double M = 1.0, a = 0.0;
   double Lambda = 0.0;                                   // schwarzschild_de_sitter
   double R = 0.0;                                        // constant_density_star
+  double T0 = 0.0;                                       // oppenheimer_snyder: proper time of the singularity
   double kasner[3] = {-1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0};  // kasner exponents
   cosmo::Params cosmo;                                   // flrw
   double t_min = 0.0, t_max = 0.0;                       // flrw table range (Mpc)
@@ -33,7 +34,7 @@ inline void validate(const MetricSpec& s) {
     if (!ok) throw std::invalid_argument("metric " + s.name + ": " + why);
   };
   const bool hole = s.name == "schwarzschild" || s.name == "kerr" || s.name == "schwarzschild_de_sitter";
-  if (hole || s.name == "constant_density_star") need(std::isfinite(s.M) && s.M > 0, "the mass M must be positive and finite");
+  if (hole || s.name == "constant_density_star" || s.name == "oppenheimer_snyder") need(std::isfinite(s.M) && s.M > 0, "the mass M must be positive and finite");
   if (s.name == "kerr") need(std::abs(s.a) <= s.M, "|a| > M is a naked singularity, not a black hole");
   if (s.name == "schwarzschild_de_sitter") {
     need(std::isfinite(s.Lambda), "Lambda must be finite");
@@ -41,6 +42,7 @@ inline void validate(const MetricSpec& s) {
   }
   if (s.name == "constant_density_star")
     need(std::isfinite(s.R) && s.R > 2.25 * s.M, "no static star exists for R <= 9M/4 (Buchdahl limit)");
+  if (s.name == "oppenheimer_snyder") need(std::isfinite(s.T0), "T0 must be finite");
   if (s.name == "kasner") {
     const double* p = s.kasner;
     need(std::abs(p[0] + p[1] + p[2] - 1) < 1e-9 && std::abs(p[0] * p[0] + p[1] * p[1] + p[2] * p[2] - 1) < 1e-9,
@@ -66,6 +68,7 @@ decltype(auto) with_metric(const MetricSpec& s, F&& f) {
   }
   if (s.name == "constant_density_star") return f(ConstantDensityStar{s.M, 0.0, s.R});
   if (s.name == "flrw") return f(make_flrw(s));
+  if (s.name == "oppenheimer_snyder") return f(OppenheimerSnyder{s.M, 0.0, s.T0});
   throw std::runtime_error("unknown metric: " + s.name);
 }
 
