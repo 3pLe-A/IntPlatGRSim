@@ -162,5 +162,7 @@ time. There is thermal headroom left.
 
 - Numerical relativity only in spherical symmetry: no rotating collapse.
 - No chart through Kerr's ring.
+- Collapse or bounce of neutron spheres (May & White 1966, Table I): 6 of 7 cases agree. A sphere of 0.892 solar masses
+  bounces in the paper and collapses in genrel, whose dividing mass is 0.86 to 0.89. Cause unknown; not a matter of resolution.
 - Not tested: the CUDA race checker, the Bilby pipeline under these extremes, full-sky
   recovery at low SNR, and glitches overlapping a signal in parameter estimation.

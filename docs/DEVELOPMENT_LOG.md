@@ -242,3 +242,21 @@ restoring H and L_z, 2e-8 M with it. README and STRESS_REPORT updated to match.
 - **Hernandez & Misner**: a time coordinate tied to a distant observer, so that the outer layers can be followed after the
   centre has collapsed. genrel's slices avoid the horizon in a similar way, but the run stops when it forms. Not implemented.
 - All 16 symbolic tests pass after the phantom-matter change.
+
+### 03:12 to 03:19: May & White, Table I, complete
+
+| equation of state | mass in the paper | paper | genrel | highest density, paper / genrel (g/cm3) |
+|---|---|---|---|---|
+| (i) | 0.689 | bounces | bounces | 2e15 / 1.9e15 |
+| (i) | 0.892 | bounces | **collapses** | 1e16 / - |
+| (i) | 1.102 | collapses | collapses | |
+| (i) | 1.632 | collapses | collapses | |
+| (ii), approximated | 0.892 | collapses | collapses | |
+| (iii), approximated | 1.102 | bounces | bounces | 3e15 / 3.9e15 |
+| (iii), approximated | 1.304 | collapses | collapses | |
+
+**The one disagreement** is close to the dividing line. genrel collapses at 0.892 with 400, 800 and 1600 cells alike, also when the
+sphere has exactly the paper's mass, and bounces at 0.862 (highest density 6.8e15). So its dividing mass is
+0.86 to 0.89; the paper's is above 0.892. The cause is not established. The 1966 code used artificial viscosity that
+spread shocks over three or four zones, which affects how much heat supports the star, but this was not tested.
+The heaviest static star for this gas is 0.778 solar masses in genrel; the paper quotes about 0.8.
