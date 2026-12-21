@@ -416,3 +416,47 @@ Reissner–Nordström. Parameters are now read exactly from |∇r|² (linear in 
 Q², Λ) and checked against the curvature invariants, with no time limits.
 Constant-density stars are recognised in closed form. The certification of
 solutions is separate code and was not affected.
+
+## Numerical relativity in spherical symmetry (`python/genrel/nr.py`, `include/genrel/spherical.hpp`)
+
+genrel evolves Einstein's equations together with a relativistic gas and light, on
+a grid, from data you choose. The equations are not typed in by hand: SageManifolds
+derives them from the metric and writes the C++ that the solver compiles
+(`python -m genrel.symbolic.evolution`).
+
+- **Metric**: ds² = −α²dt² + dr²/(1 − 2m/r) + r²dΩ². These time slices never enter a
+  horizon: the clock rate α goes to zero there, and the run stops with "horizon".
+- **Matter**: gas with cold pressure (one or several polytropes) plus heat, or dust.
+  Shocks are captured (HLLE fluxes, MC-limited slopes, third-order Runge–Kutta).
+- **Radiation**: one energy group (M1 closure); absorption, emission and scattering with
+  constant opacities or a simple neutrino model. Not a full neutrino transport.
+- **Left out**: rotation, magnetic fields, nuclear reactions, gravitational waves (there are
+  none in spherical symmetry).
+
+```python
+from genrel.symbolic import Assumptions, evolve
+
+system, run = evolve(Assumptions("dynamic_spherical", "perfect_fluid",
+                                 parameters=dict(rho_c=8e-3, K=100, Gamma=2, t_end=400)))
+print(system.dm_dr, run.status)      # the derived equation, and how the star ended
+spacetime = run.metric_spec()        # use it like any other metric: orbits, ray tracing
+```
+
+`scripts/nr_collapse_movie.py` renders such a collapse. Validation is in the table of
+[DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md) (22 December) and in `python/tests/test_nr.py`.
+
+Limits: the time slices stop at the horizon, so what happens inside a black hole
+is not computed. For dust, the count of rest mass drifts by 3% (3200 cells) to 24%
+(200 cells) shortly before the horizon forms; the total mass is not affected. The
+radiation closure gives about 7% too little light from a ball with a sharp edge.
+
+## Black-hole mergers in three dimensions (AthenaK)
+
+The full equations without symmetry are solved by
+[AthenaK](https://github.com/IAS-Astrophysics/athenak) on the GPU. `extern/athenak/` holds a problem file for
+a head-on collision of two black holes from exact initial data, and its input file.
+Copy the `.cpp` into AthenaK's `src/pgen/z4c/`, configure with `-DPROBLEM=z4c/z4c_head_on
+-DKokkos_ENABLE_CUDA=ON`, create a folder `waveforms`
+in the run folder (otherwise the wave output is lost without a message), and run
+`athena -i head_on.athinput`. On an RTX 4080 SUPER
+AthenaK updates 13 million cells per second in double precision and fits about 7 million cells.

@@ -196,23 +196,50 @@ def mismatch(h1, h2, srate, ifo="H1", fmin=20.0):
     return float(1 - np.max(np.abs(z)) / (na * nc))
 
 
+def aligned_mismatch(b: Binary, reference, model, srate=4096, f_min=20.0, ifo="H1", tries=6):
+    """Mismatch of `model` with `reference` for the signal one detector sees, minimised over time, phase,
+    polarisation and the azimuth of the in-plane spins: models define these angles differently, so differences in
+    them are not errors.  Compared from 1.3 f_min up, because each model switches on differently near f_min."""
+    from dataclasses import replace
+
+    from scipy.optimize import minimize
+
+    def signal(name, phase, azimuth, kappa):
+        turn = lambda c: (c[0] * np.cos(azimuth) - c[1] * np.sin(azimuth), c[0] * np.sin(azimuth) + c[1] * np.cos(azimuth), c[2])
+        _, hp, hc = polarizations(replace(b, phase=b.phase + phase, chi1=turn(b.chi1), chi2=turn(b.chi2)), name, srate, f_min)
+        return hp * np.cos(kappa) + hc * np.sin(kappa)
+
+    ref = signal(reference, 0.0, 0.0, 0.0)
+    precessing = np.hypot(*b.chi1[:2]) + np.hypot(*b.chi2[:2]) > 1e-6
+    cost = lambda x: mismatch(ref, signal(model, x[0], x[1] if precessing else 0.0, x[-1]), srate, ifo, 1.3 * f_min)
+    rng = np.random.default_rng(0)
+    starts = [np.zeros(3 if precessing else 2)] + [rng.uniform(0, 2 * np.pi, 3 if precessing else 2) for _ in range(4 * tries)]
+    best = sorted(starts, key=cost)[:2]
+    step = lambda x: np.vstack([x, x + 0.4 * np.eye(len(x))])
+    return min(minimize(cost, x, method="Nelder-Mead", options=dict(initial_simplex=step(x), xatol=1e-2, fatol=1e-5,
+                                                                   maxfev=100)).fun for x in best)
+
+
 def model_error(b: Binary, models=("IMRPhenomXPHM", "SEOBNRv5PHM", "NRSur7dq4", "IMRPhenomTPHM"), srate=4096, f_min=20.0,
                 ifo="H1", n_parameters=8):
     """How far the models disagree for this binary, and the SNR above which that matters.
 
     Returns {"mismatch": {(a, b): value}, "worst": value, "snr_limit": value, "failed": {model: reason}}.  Two models
     can be told apart, and so bias an analysis, once SNR^2 > D / (2 mismatch) for D parameters (Chatziioannou et al.,
-    Phys. Rev. D 95, 104004).  The mismatch is maximised over time and phase only, so the limit is a cautious one."""
+    Phys. Rev. D 95, 104004).  For the size of the disagreement see `aligned_mismatch`."""
     h, failed = {}, {}
     for name in models:
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                h[name] = polarizations(b, name, srate, f_min)[1]
+                polarizations(b, name, srate, f_min)
+            h[name] = True
         except Exception as e:  # models refuse parameters outside their range
             failed[name] = str(e).splitlines()[0][:200] if str(e) else type(e).__name__
     names = list(h)
-    mm = {(p, q): mismatch(h[p], h[q], srate, ifo, f_min) for i, p in enumerate(names) for q in names[i + 1:]}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        mm = {(p, q): aligned_mismatch(b, p, q, srate, f_min, ifo) for i, p in enumerate(names) for q in names[i + 1:]}
     worst = max(mm.values()) if mm else float("nan")
     return {"mismatch": mm, "worst": worst, "snr_limit": float(np.sqrt(n_parameters / (2 * worst))) if mm else 0.0,
             "failed": failed}

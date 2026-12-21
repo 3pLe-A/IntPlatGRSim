@@ -138,3 +138,50 @@ def test_calls_after_finalize_raise_instead_of_aborting():
             " lambda: c.raytrace(c.MetricSpec('kerr'), c.CameraSpec()), c.initialize):\n"
             "    try: f()\n    except RuntimeError: n += 1\nassert n == 3")
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+def test_long_orbits_stay_in_phase():
+    """Conserving H and L_z in every step: compare the position after 10^5 M with a run at rtol 1e-13."""
+    S = genrel.MetricSpec("kerr", 1.0, 0.9)
+    y = genrel.state_from_constants(S, *genrel.kerr.constants_from_pei(1, 0.9, 10.0, 0.3, 0.4), 1.0, 10.0, np.pi / 2)
+    end = {}
+    for rtol, project in ((1e-13, False), (1e-13, True), (1e-10, False), (1e-10, True)):
+        c = genrel.IntegratorConfig()
+        c.t_max, c.dt_sample, c.max_samples, c.rtol, c.atol, c.project = 1e5, 1e4, 12, rtol, rtol * 1e-2, project
+        end[rtol, project] = genrel.integrate(S, [y], c)[0][0].states[10, 1:4]
+    err = lambda k: np.linalg.norm(end[k] - end[1e-13, True])
+    assert err((1e-13, False)) < 1e-5
+    assert err((1e-10, True)) < 0.1 * err((1e-10, False)) and err((1e-10, True)) < 1e-4
+
+
+def test_orbits_through_a_star_keep_their_energy():
+    """The integrator stops on the surface, where the density jumps, instead of stepping across it."""
+    S = genrel.MetricSpec("constant_density_star", 1.0)
+    S.R = 4.0
+    y = genrel.state_from_velocity(S, [8, 0, 0], [0, 0.01, 0], 1.0)
+    end = {}
+    for rtol in (1e-9, 1e-10, 1e-13):
+        c = genrel.IntegratorConfig()
+        c.t_max, c.dt_sample, c.max_samples, c.rtol, c.atol, c.project = 1e4, 1e3, 12, rtol, rtol * 1e-2, False
+        s = genrel.integrate(S, [y], c)[0][0].states
+        assert max(abs(genrel.invariants(S, list(x))[0] + 0.5) for x in s) < 20 * rtol * 1e2
+        end[rtol] = s[10, 1:4]
+    e9, e10 = (np.linalg.norm(end[t] - end[1e-13]) for t in (1e-9, 1e-10))
+    assert e10 < 0.3 * e9 and e10 < 1e-3
+
+
+def test_light_crosses_the_equator_of_a_closed_universe():
+    p = c.CosmoParams()
+    p.Ok = -0.3
+    b = c.Background(p)
+    k = 0.3 * (p.H0 / 299792.458) ** 2
+    te, t0 = b.t_of_a(1 / 1001), b.age()
+    chi = b.comoving_distance(1000.0)
+    assert np.sqrt(k) * chi > np.pi / 2  # beyond the equator
+    s = spec("flrw", 0.0)
+    s.cosmo, s.t_min, s.t_max, s.stereographic = p, te / 2, t0, True
+    y = c.state_from_velocity(s, [0, 0, 0], [1, 0, 0], 0.0, te)
+    o = cfg(t0, dt_sample=t0 - te, r_escape=1e9, hmax=50.0, h0=1e-3, rtol=1e-12, atol=1e-14)
+    x = c.integrate(s, [y], o, [], [0.0])[0][0].states
+    assert x[0, 4] / x[-1, 4] == pytest.approx(1001, rel=1e-6)
+    assert 2 * np.arctan(np.sqrt(k) * x[-1, 1] / 2) / np.sqrt(k) == pytest.approx(chi, rel=1e-5)

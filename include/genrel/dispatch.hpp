@@ -22,12 +22,15 @@ struct MetricSpec {
   double kasner[3] = {-1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0};  // kasner exponents
   cosmo::Params cosmo;                                   // flrw
   double t_min = 0.0, t_max = 0.0;                       // flrw table range (Mpc)
+  bool stereographic = false;                            // flrw: the chart that crosses a closed universe's equator
   EvolvedTable evolved;                                  // evolved_spherical: a numerical solution
 };
 
 inline cosmo::FLRW make_flrw(const MetricSpec& s) {
   const cosmo::Background bg(s.cosmo);
-  return cosmo::FLRW::from_background(bg, s.t_min, s.t_max);
+  cosmo::FLRW f = cosmo::FLRW::from_background(bg, s.t_min, s.t_max);
+  f.stereographic = s.stereographic;
+  return f;
 }
 
 // Rejects parameters for which the named spacetime does not exist.

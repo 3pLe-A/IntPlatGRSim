@@ -1,5 +1,5 @@
 <comment>
-problem = head-on collision of two equal black holes released from rest (Brill-Lindquist data), M = 1
+problem = head-on collision of two equal black holes released from rest (Brill-Lindquist data), total mass 1; mirror symmetric in z
 
 <job>
 basename = headon
@@ -16,10 +16,10 @@ x2min  = -128
 x2max  = 128
 ix2_bc = outflow
 ox2_bc = outflow
-nx3    = 64
-x3min  = -128
+nx3    = 32
+x3min  = 0
 x3max  = 128
-ix3_bc = outflow
+ix3_bc = reflect
 ox3_bc = outflow
 
 <meshblock>
@@ -32,13 +32,13 @@ evolution  = dynamic
 integrator = rk4
 cfl_number = 0.25
 nlim       = -1
-tlim       = 160
+tlim       = 150
 ndiag      = 200
 
 # Fixed nested boxes; spacing 4 M outside, halved at each level
 <mesh_refinement>
 refinement       = static
-max_nmb_per_rank = 1200
+max_nmb_per_rank = 520
 num_levels       = 8
 
 <refined_region1>
@@ -47,7 +47,7 @@ x1min = -31
 x1max = 31
 x2min = -31
 x2max = 31
-x3min = -31
+x3min = 0
 x3max = 31
 
 <refined_region2>
@@ -56,7 +56,7 @@ x1min = -7
 x1max = 7
 x2min = -7
 x2max = 7
-x3min = -7
+x3min = 0
 x3max = 7
 
 <refined_region3>
@@ -65,17 +65,17 @@ x1min = -3.9
 x1max = 3.9
 x2min = -1.9
 x2max = 1.9
-x3min = -1.9
+x3min = 0
 x3max = 1.9
 
 <refined_region4>
 level = 7
 x1min = -3.7
 x1max = 3.7
-x2min = -0.7
-x2max = 0.7
-x3min = -0.7
-x3max = 0.7
+x2min = -0.45
+x2max = 0.45
+x3min = 0
+x3max = 0.45
 
 <z4c>
 lapse_oplog     = 2.0

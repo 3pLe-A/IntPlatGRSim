@@ -22,11 +22,15 @@ struct EvolvedTable {
 
 struct EvolvedSpherical {
   static constexpr const char* name = "evolved_spherical";
+  static constexpr bool axisymmetric = true;
+  // shared memory: read by GPU kernels and by CPU helpers such as state_from_velocity
+  using Table1 = Kokkos::View<double*, Kokkos::SharedSpace>;
+  using Table2 = Kokkos::View<double**, Kokkos::SharedSpace>;
   double M = 1.0, a = 0.0;
   int nt = 0, nr = 0;
   double t0 = 0, dt = 1, r_scale = 1, r_max = 1, dx = 1;
-  Kokkos::View<double**> la, mu;
-  Kokkos::View<double*> sr, sv;
+  Table2 la, mu;
+  Table1 sr, sv;
 
   static EvolvedSpherical from_table(const EvolvedTable& q) {
     const size_t n = size_t(q.nt) * size_t(q.nr);
@@ -37,18 +41,16 @@ struct EvolvedSpherical {
     EvolvedSpherical m;
     m.M = q.mass; m.nt = q.nt; m.nr = q.nr; m.t0 = q.t0; m.dt = (q.t1 - q.t0) / (q.nt - 1);
     m.r_scale = q.r_scale; m.r_max = q.r_max; m.dx = std::asinh(q.r_max / q.r_scale) / (q.nr - 1);
-    m.la = Kokkos::View<double**>("ln_alpha", q.nt, q.nr);
-    m.mu = Kokkos::View<double**>("m_r3", q.nt, q.nr);
-    m.sr = Kokkos::View<double*>("surface_r", q.nt);
-    m.sv = Kokkos::View<double*>("surface_v", q.nt);
-    auto la = Kokkos::create_mirror_view(m.la), mu = Kokkos::create_mirror_view(m.mu);
-    auto sr = Kokkos::create_mirror_view(m.sr), sv = Kokkos::create_mirror_view(m.sv);
+    m.la = Table2("ln_alpha", q.nt, q.nr);
+    m.mu = Table2("m_r3", q.nt, q.nr);
+    m.sr = Table1("surface_r", q.nt);
+    m.sv = Table1("surface_v", q.nt);
+    Kokkos::fence();
     for (int i = 0; i < q.nt; ++i) {
-      for (int j = 0; j < q.nr; ++j) { la(i, j) = q.ln_alpha[size_t(i) * q.nr + j]; mu(i, j) = q.m_r3[size_t(i) * q.nr + j]; }
-      sr(i) = q.surface_r.empty() ? 0.0 : q.surface_r[i];
-      sv(i) = q.surface_v.empty() ? 0.0 : q.surface_v[i];
+      for (int j = 0; j < q.nr; ++j) { m.la(i, j) = q.ln_alpha[size_t(i) * q.nr + j]; m.mu(i, j) = q.m_r3[size_t(i) * q.nr + j]; }
+      m.sr(i) = q.surface_r.empty() ? 0.0 : q.surface_r[i];
+      m.sv(i) = q.surface_v.empty() ? 0.0 : q.surface_v[i];
     }
-    Kokkos::deep_copy(m.la, la); Kokkos::deep_copy(m.mu, mu); Kokkos::deep_copy(m.sr, sr); Kokkos::deep_copy(m.sv, sv);
     return m;
   }
 
@@ -64,7 +66,7 @@ struct EvolvedSpherical {
     i = Kokkos::fmin(int(s), nt - 2);
     return s;
   }
-  KOKKOS_INLINE_FUNCTION double along_t(const Kokkos::View<double*>& y, double t) const {
+  KOKKOS_INLINE_FUNCTION double along_t(const Table1& y, double t) const {
     int i;
     const double f = time_cell(t, i) - i;
     double w[4], s = 0;

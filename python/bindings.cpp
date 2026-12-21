@@ -221,6 +221,7 @@ NB_MODULE(_core, m) {
            "surface_v"_a = std::vector<double>{}, "Tables of a numerical solution; see genrel.nr.Simulation.metric_spec().")
       .def_rw("cosmo", &MetricSpec::cosmo)
       .def_rw("t_min", &MetricSpec::t_min)
+      .def_rw("stereographic", &MetricSpec::stereographic)
       .def_rw("t_max", &MetricSpec::t_max);
 
   nb::class_<IntegratorConfig>(m, "IntegratorConfig")
@@ -236,7 +237,8 @@ NB_MODULE(_core, m) {
       .def_rw("horizon_factor", &IntegratorConfig::horizon_factor)
       .def_rw("max_steps", &IntegratorConfig::max_steps)
       .def_rw("dt_sample", &IntegratorConfig::dt_sample)
-      .def_rw("max_samples", &IntegratorConfig::max_samples);
+      .def_rw("max_samples", &IntegratorConfig::max_samples)
+      .def_rw("project", &IntegratorConfig::project);
 
   nb::class_<Trajectory>(m, "Trajectory")
       .def_ro("label", &Trajectory::label)

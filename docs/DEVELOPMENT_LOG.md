@@ -178,3 +178,34 @@ Problems found while testing:
 | luminosity of a glowing sphere 7% below the exact value | limit of the radiation method (M1) at sharp edges, does not shrink with resolution; the test allows 8% |
 | rest-mass count of dust drifts 3-24% close to horizon formation | not fixed; shrinks with resolution; total mass is unaffected |
 | this commit did not build from a fresh clone | the generated file `spherical_terms.hpp` was missing; added in the next commit |
+
+### 02:18 to 02:50: numerical spacetimes in use, estimation and orbit fixes
+
+Commits `cfc7752`, `d155f5e` and the one that contains this entry.
+
+- **Assumptions and parameters now run the solver** (`genrel.symbolic.evolve`), and its result can
+  be used like any other spacetime. An orbit around collapsing dust follows Schwarzschild's to 2e-3 M over 60 M.
+  First movie: a star of 1.58 solar masses collapsing in 0.44 ms, ray-traced through the computed spacetime.
+- **AthenaK**: 1.3e7 cell updates per second on an RTX 4080 SUPER, about 7 million cells at most. The
+  single-precision build does not compile in the version used.
+- **Waveform models against the surrogate NRSur7dq4** (total mass 90 solar masses, spin 0.7, mismatch):
+
+  | case | XPHM | XPNR | TPHM | SEOBNRv5PHM |
+  |---|---|---|---|---|
+  | q = 1/2, tilted spin | 1.9-6.2% | 1.2-3.1% | 0.8-2.2% | 0.4-2.4% |
+  | q = 1/4, tilted spin | 2.8-12.3% | 1.0-6.8% | 0.6-2.5% | 0.9-5.2% |
+
+  A first version of this comparison was unfair (start-up transient included, spin angle not aligned) and was discarded.
+
+| problem | cause and fix |
+|---|---|
+| no glitch veto | Allen's chi-squared test (`gw.trigger`): an SNR-100 glitch is now rated below 8, an SNR-20 signal keeps over 85% |
+| no tides for neutron stars | `lambda1`, `lambda2` with the NRTidalv3 models; other models refuse them |
+| spins below -0.8 and mass ratios below 1/20 used silently | warning, with the better models named |
+| orbits lose their phase over long times | every step returns to the exact energy and angular momentum: at least 10 times less error after 1e5 M at the same tolerance |
+| orbits through a star's surface lose accuracy | the step now stops on the surface instead of crossing the density jump |
+| light stops at the equator of a closed universe | second coordinate chart (`stereographic`) |
+| crash on the GPU when an orbit started in a numerical spacetime | tables were in GPU-only memory; now shared |
+| merger run did not start, then ran out of memory | wrong library picked up outside the environment script; block limit too high; mirror symmetry now halves the grid |
+| merger wave output silently missing | AthenaK creates its `waveforms` folder in the wrong place; noticed before any wave arrived |
+| moving GW250114 to better models left 5-22 usable samples of 2608 | **result not used**; the models define the precession angle differently, being fixed |

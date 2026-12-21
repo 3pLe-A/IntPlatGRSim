@@ -221,7 +221,10 @@ class Background {
 
 // FLRW metric in comoving Cartesian coordinates (t, x, y, z):
 //   ds^2 = -dt^2 + a(t)^2 [ delta_ij + k x_i x_j / (1 - k r^2) ] dx^i dx^j,
-// with a(t) from a Background tabulated uniformly in ln t and interpolated by
+// or, with stereographic = true, ds^2 = -dt^2 + a(t)^2 dx^2 / (1 + k r^2 / 4)^2.  In a closed universe the first
+// chart ends at the equator (r = 1/sqrt(k), where momenta diverge); the second covers everything but the antipode.
+// At comoving distance chi, sqrt(k) r is sin(sqrt(k) chi) in the first and 2 tan(sqrt(k) chi / 2) in the second.
+// a(t) comes from a Background tabulated uniformly in ln t and interpolated by
 // cubic Hermite polynomials using the exact a' = a H.  The interpolant is
 // polynomial in t, so dual numbers carry d/dt (the only non-zero gradient of
 // a) through to the geodesic equations.  The table lives in SharedSpace and is
@@ -230,6 +233,7 @@ struct FLRW {
   static constexpr const char* name = "flrw";
   double M = 0.0, a = 0.0;  // unused (generic invariants interface)
   double k = 0.0;           // 1/Mpc^2
+  bool stereographic = false;
   double lnt0 = 0, dlnt = 1;
   int n = 0;
   Kokkos::View<double**, Kokkos::SharedSpace> tab;  // (n, 3): t, a, adot
@@ -273,6 +277,11 @@ struct FLRW {
     for (int m = 0; m < 4; ++m)
       for (int nn = 0; nn < 4; ++nn) gi[m][nn] = S(0.0);
     gi[0][0] = S(-1.0);
+    if (stereographic) {
+      const S w = 1.0 + 0.25 * k * (x[1] * x[1] + x[2] * x[2] + x[3] * x[3]);
+      for (int i = 1; i < 4; ++i) gi[i][i] = w * w * ia2;
+      return;
+    }
     for (int i = 1; i < 4; ++i)
       for (int j = i; j < 4; ++j) {
         S v = -(k * x[i] * x[j]);
@@ -290,6 +299,11 @@ struct FLRW {
     for (int m = 0; m < 4; ++m)
       for (int nn = 0; nn < 4; ++nn) g[m][nn] = S(0.0);
     g[0][0] = S(-1.0);
+    if (stereographic) {
+      const S w = 1.0 + 0.25 * k * r2;
+      for (int i = 1; i < 4; ++i) g[i][i] = a2 / (w * w);
+      return;
+    }
     for (int i = 1; i < 4; ++i)
       for (int j = i; j < 4; ++j) {
         S v = c * x[i] * x[j];

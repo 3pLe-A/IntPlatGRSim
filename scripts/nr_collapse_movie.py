@@ -4,7 +4,9 @@ Left: GPU ray-traced view through the numerical spacetime.  Right: the numerical
 Usage: nr_collapse_movie.py OUTDIR [--still]"""
 import sys
 
-from cosmo_style import *
+import numpy as np
+
+from cosmo_style import *  # noqa: F403
 from genrel import _core as core
 from genrel import nr
 
@@ -25,19 +27,19 @@ A.text(40, 70, "What a distant observer sees", color="white", fontsize=18)
 A.text(40, 108, "light traced through the numerical spacetime", color="#bbbbbb", fontsize=13)
 X = 0.60
 fig.text(X, 0.93, "A star with pressure collapses to a black hole", fontsize=24)
-fig.text(X, 0.885, f"Einstein's equations + relativistic gas, solved numerically (spherical).  {star.M:.2f} solar masses, {star.R * km:.1f} km",
+fig.text(X, 0.885, f"Einstein's equations with relativistic gas, spherical.  {star.M:.2f} solar masses, radius {star.R * km:.1f} km",
          fontsize=13, color=MUTED)
 txt = fig.text(X, 0.845, "", fontsize=14)
 box = lambda y, **k: fig.add_axes([X + 0.035, y, 0.345, 0.205])
 r = sim.r * km
 P, Q, S = box(0.60), box(0.345), box(0.09)
 for a in (P, Q, S): a.set_xlim(0, 2 * star.R * km)
-P.set_ylabel("density  g/cm³"); P.set_yscale("log"); P.set_ylim(1e12, 5e17)
+P.set_ylabel("density  g/cm³"); P.set_yscale("log"); P.set_ylim(1e12, 1e17)
 Q.set_ylabel("lapse  |  2m/r"); Q.set_ylim(0, 1.05)
 S.set_ylabel("velocity / c"); S.set_ylim(-1, 0.1); S.set_xlabel("areal radius  km")
 l1, = P.plot([], [], color=C[1]); l2, = Q.plot([], [], color=C[0]); l3, = Q.plot([], [], color=C[2 % len(C)]); l4, = S.plot([], [], color=C[1])
-Q.text(0.97, 0.80, "lapse: rate of clocks", color=C[0], ha="right", transform=Q.transAxes, fontsize=12)
-Q.text(0.97, 0.66, "2m/r: 1 means a horizon", color=C[2 % len(C)], ha="right", transform=Q.transAxes, fontsize=12)
+Q.text(0.97, 0.64, "lapse: rate of clocks", color=C[0], ha="right", transform=Q.transAxes, fontsize=12)
+Q.text(0.97, 0.52, "2m/r: 1 means a horizon", color=C[2 % len(C)], ha="right", transform=Q.transAxes, fontsize=12)
 marks = [a.axvline(0, color=MUTED, lw=1, ls=":") for a in (P, Q, S)]
 R = sim.shell_radius(0.999)
 flight = D + 2 * M * np.log(D / (2 * M) - 1) - (star.R + 2 * M * np.log(star.R / (2 * M) - 1))
@@ -64,5 +66,7 @@ if "--still" in sys.argv:
 else:
     w = writer()
     with w.saving(fig, out + "/nr_collapse.mp4", dpi=100):
-        for t in np.r_[np.linspace(0, 0.75 * T, 120), np.linspace(0.752 * T, T + 5 * M, 330)]:
+        for t in np.r_[np.linspace(0, 0.75 * T, 120), np.linspace(0.752 * T, T, 270)]:
             draw(float(t)); w.grab_frame()
+        for _ in range(75):  # hold: the computed spacetime ends here
+            w.grab_frame()

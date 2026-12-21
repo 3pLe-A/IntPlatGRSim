@@ -7,6 +7,7 @@
 //   template <class S> void lower  (const S x[4], S g [4][4]) const;   // g_{mu nu}
 //   double radius(const double x[4]) const;        // used for horizon/escape events
 //   double horizon_radius() const;                  // 0 if no horizon
+//   static constexpr bool axisymmetric = true;      // optional: L_z is conserved, and the integrator enforces it
 // with every member marked KOKKOS_INLINE_FUNCTION.  The scalar S is double or
 // Dual<double,4>; derivatives of g^{mu nu} come from automatic differentiation.
 #pragma once
@@ -40,6 +41,7 @@ KOKKOS_INLINE_FUNCTION void kerr_schild_lower(const S& f, const S l[4], S g[4][4
 
 struct Minkowski {
   static constexpr const char* name = "minkowski";
+  static constexpr bool axisymmetric = true;
   double M = 0.0, a = 0.0;
   template <class S>
   KOKKOS_INLINE_FUNCTION void inverse(const S*, S gi[4][4]) const {
@@ -56,6 +58,7 @@ struct Minkowski {
 
 struct Schwarzschild {
   static constexpr const char* name = "schwarzschild";
+  static constexpr bool axisymmetric = true;
   double M = 1.0, a = 0.0;
   template <class S>
   KOKKOS_INLINE_FUNCTION void ks(const S* x, S& f, S l[4]) const {
@@ -88,6 +91,7 @@ struct Schwarzschild {
 // implicitly by (x^2 + y^2)/(r^2 + a^2) + z^2/r^2 = 1.
 struct Kerr {
   static constexpr const char* name = "kerr";
+  static constexpr bool axisymmetric = true;
   double M = 1.0, a = 0.0;  // a is the spin parameter in units of length (|a| <= M)
 
   template <class S>
@@ -130,6 +134,7 @@ struct Kerr {
 // horizon r_b and a cosmological horizon r_c (roots of 1 - 2M/r - Lambda r^2/3).
 struct SchwarzschildDeSitter {
   static constexpr const char* name = "schwarzschild_de_sitter";
+  static constexpr bool axisymmetric = true;
   double M = 1.0, a = 0.0, Lambda = 0.0;
   template <class S>
   KOKKOS_INLINE_FUNCTION void ks(const S* x, S& f, S l[4]) const {
@@ -203,11 +208,14 @@ struct Kasner {
 // Test particles feel only gravity and pass through the star.  Requires R > 9M/4.
 struct ConstantDensityStar {
   static constexpr const char* name = "constant_density_star";
+  static constexpr bool axisymmetric = true;
   double M = 1.0, a = 0.0, R = 5.0;
+  int side = 0;  // 0: by radius; -1 / +1: the interior / exterior formula everywhere (both are smooth across r = R)
+  KOKKOS_INLINE_FUNCTION double boundary() const { return R; }
   template <class S>
   KOKKOS_INLINE_FUNCTION void parts(const S* x, S& A2, S& c) const {
     const S r2 = x[1] * x[1] + x[2] * x[2] + x[3] * x[3];
-    if (value(r2) < R * R) {
+    if (side < 0 || (side == 0 && value(r2) < R * R)) {
       const double R3 = R * R * R;
       const S A = 1.5 * Kokkos::sqrt(1 - 2 * M / R) - 0.5 * gsqrt(1.0 - (2 * M / R3) * r2);
       A2 = A * A;
@@ -264,6 +272,7 @@ struct ConstantDensityStar {
 // Inside, v n^i = (2/3) x^i / (T0 - T).  For T >= T0 the dust has reached r = 0.
 struct OppenheimerSnyder {
   static constexpr const char* name = "oppenheimer_snyder";
+  static constexpr bool axisymmetric = true;
   double M = 1.0, a = 0.0, T0 = 0.0;
   // Continue the vacuum field into the star: for rays that stop at its opaque surface, where the
   // density jump would otherwise drive the adaptive step to zero.

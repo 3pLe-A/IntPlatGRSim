@@ -240,3 +240,68 @@ def combine_models(samples, log_evidence, mismatches, seed=0):
     ess = 1 / np.sum(w ** 2)
     pick = np.random.default_rng(seed).choice(len(x), size=max(1, int(ess)), p=w)
     return x[pick], dict(zip(names, prob.tolist())), float(ess)
+
+
+# ------------------------------------------------------- another model, without sampling again
+class MarginalLikelihood:
+    """Exact ln(likelihood ratio) of a waveform model, integrated over arrival time, phase and precession angle.
+
+    Models define the origins of these three differently, so two models can only be compared sample by sample after
+    they are integrated out (uniform priors; `window` seconds around the sample's own time, phase and phi_jl)."""
+
+    def __init__(self, event_gps, strain, psds, approximant, duration=4.0, f_min=20.0, f_max=896.0, n_phase=16, n_azimuth=8,
+                 window=0.05):
+        import bilby
+        self.srate, self.window = (2048 if f_max <= 896 else 4096), window
+        self.angles = [(2 * np.pi * i / n_phase, 2 * np.pi * j / n_azimuth) for i in range(n_phase) for j in range(n_azimuth)]
+        self.ifos = bilby.gw.detector.InterferometerList(list(strain))
+        start = event_gps + 2 - duration
+        for ifo in self.ifos:
+            ifo.set_strain_data_from_gwpy_timeseries(strain[ifo.name].crop(start, start + duration).resample(self.srate))
+            ps = psds[ifo.name]
+            ifo.power_spectral_density = bilby.gw.detector.PowerSpectralDensity(frequency_array=ps.frequencies.value, psd_array=ps.value)
+            ifo.minimum_frequency, ifo.maximum_frequency = f_min, f_max
+        self.wg = bilby.gw.WaveformGenerator(
+            duration=duration, sampling_frequency=self.srate, frequency_domain_source_model=bilby.gw.source.lal_binary_black_hole,
+            parameter_conversion=bilby.gw.conversion.convert_to_lal_binary_black_hole_parameters,
+            waveform_arguments=dict(waveform_approximant=approximant, reference_frequency=20.0, minimum_frequency=f_min))
+        self.duration = duration
+
+    def __call__(self, p):
+        """p: a dict of Bilby's binary-black-hole parameters.  -inf where the model refuses the point."""
+        out = []
+        for phase, azimuth in self.angles:
+            q = dict(p, phase=(p["phase"] + phase) % (2 * np.pi), phi_jl=(p["phi_jl"] + azimuth) % (2 * np.pi))
+            pol = self.wg.frequency_domain_strain(q)
+            if pol is None:
+                return -np.inf
+            n, series, hh = 8 * int(self.duration * self.srate), 0.0, 0.0  # 8 times finer than the data's own sampling
+            for ifo in self.ifos:
+                h = ifo.get_detector_response(pol, q)
+                m = ifo.frequency_mask
+                S = ifo.power_spectral_density_array[m]
+                d = ifo.frequency_domain_strain[m]
+                hh += 4 / self.duration * np.sum(np.abs(h[m]) ** 2 / S)
+                Z = np.zeros(n, complex)
+                Z[: m.size][m] = d * np.conj(h[m]) / S
+                series = series + 4 / self.duration * np.real(np.fft.ifft(Z) * n)
+            k = int(self.window * 8 * self.srate)
+            near = np.r_[series[-k:], series[: k + 1]]
+            out.append(np.logaddexp.reduce(near - hh / 2) - np.log(near.size))
+        return float(np.logaddexp.reduce(out) - np.log(len(self.angles)))
+
+
+def reweight(log_l_old, log_l_new, seed=0):
+    """Weights that turn samples drawn with one model into samples of another.
+
+    Returns (indices of an equal-weight subset, ln(evidence new / old), effective number of samples).  Distrust the
+    result when the effective number is below a few hundred: the new posterior then lies where few samples are."""
+    d = np.asarray(log_l_new, float) - np.asarray(log_l_old, float)
+    if not np.any(np.isfinite(d)):
+        raise ValueError("the new model refuses every sample")
+    d = np.where(np.isfinite(d), d, -np.inf)
+    lnz = np.logaddexp.reduce(d) - np.log(d.size)
+    w = np.exp(d - d.max())
+    w /= w.sum()
+    ess = float(1 / np.sum(w ** 2))
+    return np.random.default_rng(seed).choice(d.size, size=max(1, int(ess)), p=w), float(lnz), ess

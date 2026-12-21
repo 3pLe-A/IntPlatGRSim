@@ -1,7 +1,7 @@
 # Third-party software and data
 
 genrel itself is GPL-3.0-or-later. This repository contains no third-party
-source code, binaries, waveform files or detector data. You install the
+source code (except `extern/athenak/z4c_head_on.cpp`, adapted from an AthenaK example), binaries, waveform files or detector data. You install the
 packages below yourself. Licences were read in December 2026 from the
 installed packages at the versions given.
 
@@ -42,6 +42,7 @@ Publishing the source raises no such question.
 |---|---|---|
 | ffmpeg | LGPL or GPL, depending on the build | writes PNG and MP4 files; genrel starts it as a separate process |
 | gevolution 1.2, LATfield2 | MIT, MIT-style; cite Nature Phys. 12, 346 (2016) | relativistic N-body runs |
+| AthenaK (commit d59a54b, December 2026) | BSD-3-Clause; cite [arXiv:2409.16053](https://arxiv.org/abs/2409.16053) and [arXiv:2409.10383](https://arxiv.org/abs/2409.10383) | black-hole mergers in full 3D; `extern/athenak/` holds our problem file, based on AthenaK's own example |
 | CAMB 2.0.5 | LGPL **plus extra conditions** | cross-check in `scripts/cosmo_vs_camb.py` only |
 
 CAMB's extra conditions (for example, that papers using its results go to

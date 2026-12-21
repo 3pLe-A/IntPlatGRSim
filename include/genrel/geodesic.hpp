@@ -142,7 +142,50 @@ struct IntegratorConfig {
   long max_steps = 50'000'000;
   double dt_sample = 1.0;  // output cadence in coordinate time
   int max_samples = 0;     // capacity of the sink
+  bool project = true;     // after each step, put the momentum back on the exact H (and L_z if conserved)
 };
+
+// Metrics opt in to the conservation of L_z = x p_y - y p_x with `static constexpr bool axisymmetric = true`.
+template <class Metric>
+constexpr bool conserves_lz = [] {
+  if constexpr (requires { Metric::axisymmetric; }) return bool(Metric::axisymmetric);
+  else return false;
+}();
+// Metrics with a jump at r = boundary() and a formula for each side.
+template <class Metric>
+constexpr bool two_sided = requires(Metric q) { q.side; q.boundary(); };
+
+// Smallest change of the spatial momentum that restores H = H0 (and L_z = L0) to first order.  dy holds the
+// derivatives at y, so H = p . dx/dlambda / 2 and dH/dp_i = dx^i/dlambda cost nothing.
+template <bool WithLz>
+KOKKOS_INLINE_FUNCTION void project_momentum(double* y, const double* dy, double H0, double L0) {
+  double* p = y + 5;
+  const double* v = dy + 1;
+  const double dH = 0.5 * (y[4] * dy[0] + p[0] * v[0] + p[1] * v[1] + p[2] * v[2]) - H0;
+  const double vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+  const double pp = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
+  double lh = 0, ll = 0;
+  if constexpr (WithLz) {
+    const double w[2] = {-y[2], y[1]};  // dL_z/dp
+    const double dL = w[0] * p[0] + w[1] * p[1] - L0;
+    const double ww = w[0] * w[0] + w[1] * w[1], vw = v[0] * w[0] + v[1] * w[1];
+    const double det = vv * ww - vw * vw;
+    if (det > 1e-6 * vv * ww) {
+      lh = (dH * ww - dL * vw) / det;
+      ll = (dL * vv - dH * vw) / det;
+    } else if (vv > 0) {
+      lh = dH / vv;
+    }
+    const double d[3] = {lh * v[0] + ll * w[0], lh * v[1] + ll * w[1], lh * v[2]};
+    // near a turning point the correction can be ill-conditioned: then leave the step alone
+    if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= 1e-12 * pp)
+      for (int i = 0; i < 3; ++i) p[i] -= d[i];
+  } else if (vv > 0) {
+    lh = dH / vv;
+    if (lh * lh * vv <= 1e-12 * pp)
+      for (int i = 0; i < 3; ++i) p[i] -= lh * v[i];
+  }
+}
 
 struct IntegrationResult {
   int status = kRunning;
@@ -157,12 +200,19 @@ struct IntegrationResult {
 // receives sample k at coordinate time t0 + k*dt_sample; the terminal state is
 // appended as a last sample when it falls between grid points.
 template <class Metric, class Sink>
-KOKKOS_INLINE_FUNCTION IntegrationResult integrate_geodesic(const Metric& m, double* y,
+KOKKOS_INLINE_FUNCTION IntegrationResult integrate_geodesic(const Metric& metric, double* y,
                                                            const IntegratorConfig& c, const Sink& sink) {
   constexpr int n = kStateSize;
+  std::conditional_t<two_sided<Metric>, Metric, const Metric&> m = metric;
+  if constexpr (two_sided<Metric>) {
+    const double d = m.radius(y) - m.boundary();
+    m.side = d < 0 ? -1 : 1;
+  }
   IntegrationResult res;
   double k1[n], y1[n], k7[n], ys[n];
   geodesic_rhs(m, y, k1);
+  const double H0 = 0.5 * (y[4] * k1[0] + y[5] * k1[1] + y[6] * k1[2] + y[7] * k1[3]);
+  const double L0 = y[1] * y[6] - y[2] * y[5];
   const double t0 = y[0];
   const double rh = m.horizon_radius() * c.horizon_factor;
   int next = 0;
@@ -184,6 +234,30 @@ KOKKOS_INLINE_FUNCTION IntegrationResult integrate_geodesic(const Metric& m, dou
       if (Kokkos::fabs(h) < c.hmin) { res.status = kFailed; break; }
       continue;
     }
+    [[maybe_unused]] bool crossed = false;
+    if constexpr (two_sided<Metric>) {
+      // The step used one side's formula throughout.  If it ends beyond the boundary, shorten it to end there.
+      const double R = m.boundary();
+      if (m.side * (m.radius(y1) - R) < 0) {
+        double lo = 0, hi = h, trial = h;
+        for (int it = 0; it < 60 && hi - lo > 1e-15 * h; ++it) {
+          const double f = m.side * (m.radius(y1) - R);
+          if (Kokkos::fabs(f) < 4e-16 * R) break;
+          (f > 0 ? lo : hi) = trial;
+          // Newton with dr/dlambda, kept inside the bracket
+          const double rr = m.radius(y1);
+          const double rd = m.side * (y1[1] * k7[1] + y1[2] * k7[2] + y1[3] * k7[3]) / rr;
+          double next_h = rd != 0 ? trial - f / rd : 0.5 * (lo + hi);
+          if (!(next_h > lo && next_h < hi)) next_h = 0.5 * (lo + hi);
+          if (next_h == trial) break;
+          trial = next_h;
+          dopri5_step(m, y, k1, trial, y1, k7, c.rtol, c.atol);
+        }
+        h = trial;
+        crossed = true;
+      }
+    }
+    if (c.project) project_momentum<conserves_lz<Metric>>(y1, k7, H0, L0);
     ++res.steps;
     // Dense output on the uniform coordinate-time grid.
     while (next < c.max_samples) {
@@ -207,6 +281,12 @@ KOKKOS_INLINE_FUNCTION IntegrationResult integrate_geodesic(const Metric& m, dou
     if (y[3] * y1[3] < 0) ++res.equatorial_crossings;
     lam += h;
     for (int i = 0; i < n; ++i) { y[i] = y1[i]; k1[i] = k7[i]; }
+    if constexpr (two_sided<Metric>) {
+      if (crossed) {
+        m.side = -m.side;
+        geodesic_rhs(m, y, k1);
+      }
+    }
 
     const double r = m.radius(y);
     if (r < rh) res.status = kHorizon;
@@ -221,6 +301,9 @@ KOKKOS_INLINE_FUNCTION IntegrationResult integrate_geodesic(const Metric& m, dou
     // and with the sampling cadence so the Hermite output stays accurate.
     const double hcap = Kokkos::fmin(c.hmax, Kokkos::fmax(c.hfloor, 0.1 * r));
     if (h > hcap) h = hcap;
+    if constexpr (two_sided<Metric>) {
+      if (crossed) h = Kokkos::fmax(h, Kokkos::fmin(c.h0, hcap));  // the shortened step says nothing about the next one
+    }
   }
   // Append the terminal state if it is not already a grid sample.
   if (next < c.max_samples && res.status != kTimeLimit) {
