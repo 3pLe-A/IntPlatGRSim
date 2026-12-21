@@ -284,3 +284,18 @@ better model. jim offers none of the three on the graphics card, so that means B
   model refused any sample, so the NRSur7dq4 failure is uneven weights, cause not studied.
 - **Core collapse without neutrinos**: 1.42 solar masses, starting at 1e10 g/cm3 and 1546 km. It bounces after 48 ms at 5.6e14 g/cm3 and settles
   at 3.55e14. The shock passes 409 km 15 ms after the bounce and leaves the surface about 45 ms after it. The count of rest mass changes by 0.6%.
+
+### 04:21: first black-hole merger with the full equations
+
+Two equal black holes released from rest 6 M apart, AthenaK on an RTX 4080 SUPER, 150 M of time in 1 h 41 min (02:37 to about 04:19).
+Checked with `scripts/nr_merger_check.py`:
+
+| quantity | expected | found |
+|---|---|---|
+| ringing of the merged hole, M omega (r = 30, from 25 M after the peak) | 0.3737 - 0.0890i | 0.3744 - 0.0890i |
+| same at r = 20 | | 0.3748 - 0.0890i |
+| ratio of the (2,2) and (2,0) modes at the peak | -1.2247 | -1.230 (r = 30), -1.232 (r = 20) |
+
+About 5.8e-4 of the mass is radiated, the same at both radii to 1%. This includes the spurious burst that these initial data contain
+(before t of about 50 at r = 30). The waves reflect weakly at the grid's refinement boundaries (faint zigzags in the movie). One resolution only:
+no convergence test yet.
