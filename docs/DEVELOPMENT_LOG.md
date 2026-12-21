@@ -268,3 +268,19 @@ The full run (2000 samples, arrival time, phase and precession angle integrated 
 with the number of samples: a few points carry nearly all the weight. **The 5% quoted above was misleading, and none of
 these numbers are used.** The event is so loud that small model errors exceed the noise. It needs a direct run with the
 better model. jim offers none of the three on the graphics card, so that means Bilby on the processor.
+
+### 04:04: reweighting GW150914, and the first complete core collapse
+
+- **GW150914** is quiet enough for reweighting to IMRPhenomXPNR: 407 of 2000 samples stay usable (medians and 90% intervals).
+
+  | | IMRPhenomXPHM | reweighted to IMRPhenomXPNR |
+  |---|---|---|
+  | chirp mass (solar masses) | 30.66 [29.27, 32.02] | 30.40 [28.69, 31.64] |
+  | mass ratio | 0.87 [0.68, 0.99] | 0.86 [0.68, 0.99] |
+  | effective spin | -0.04 [-0.16, 0.06] | -0.07 [-0.23, 0.02] |
+  | distance (Mpc) | 502 [343, 620] | 485 [337, 608] |
+
+  All shifts are small against the intervals. IMRPhenomTPHM (96 usable samples) and NRSur7dq4 (3) are not used. Neither
+  model refused any sample, so the NRSur7dq4 failure is uneven weights, cause not studied.
+- **Core collapse without neutrinos**: 1.42 solar masses, starting at 1e10 g/cm3 and 1546 km. It bounces after 48 ms at 5.6e14 g/cm3 and settles
+  at 3.55e14. The shock passes 409 km 15 ms after the bounce and leaves the surface about 45 ms after it. The count of rest mass changes by 0.6%.
