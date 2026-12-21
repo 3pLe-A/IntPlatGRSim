@@ -110,7 +110,7 @@ def build(assumptions: Assumptions) -> Problem:
         Mf, X, coords, g = _metric_from_components("M", r"t rho:(0,+oo) z ph:(0,2*pi):\phi", comps)
         unknowns = {"f": f, "omega": om, "gamma": ga}
     else:
-        raise ValueError(A.symmetry)
+        raise ValueError(f"symmetry {A.symmetry!r} depends on time and has no closed-form ansatz: use genrel.symbolic.evolve()")
 
     gm = [[g[a, b].expr() for b in range(4)] for a in range(4)]
     T = stress_energy(A, coords, gm, unknowns, sym)

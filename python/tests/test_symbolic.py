@@ -160,3 +160,8 @@ def test_impossible_assumptions_have_no_solution():
         s = solve(build(Assumptions("flrw", "vacuum", cosmological_constant=True, k=k)))
         assert s.certified
     assert solve(build(Assumptions("flrw", "perfect_fluid", w=-1))).certified
+
+
+def test_time_dependent_symmetry_points_to_evolve():
+    with pytest.raises(ValueError, match="evolve"):
+        build(Assumptions("dynamic_spherical", "perfect_fluid"))

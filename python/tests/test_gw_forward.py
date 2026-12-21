@@ -178,3 +178,41 @@ def test_model_error_and_combination():
     # evidence still counts: e^12 against 10^4
     _, p, _ = combine_models(s, {"good": 0.0, "bad": 12.0}, better)
     assert p["bad"] == pytest.approx(np.exp(12) / (np.exp(12) + 1e4), rel=1e-6)
+
+
+def test_reweighting_moves_samples_to_the_new_model():
+    """Samples of N(0, 1) turned into N(0.5, 0.8): mean, width, evidence and effective number are known exactly."""
+    from genrel.gw import pe
+    x = np.random.default_rng(1).standard_normal(200000)
+    old, new = -x**2 / 2, -((x - 0.5) ** 2) / (2 * 0.8**2)
+    keep, lnz, ess = pe.reweight(old, new)
+    assert np.mean(x[keep]) == pytest.approx(0.5, abs=0.01) and np.std(x[keep]) == pytest.approx(0.8, abs=0.01)
+    assert lnz == pytest.approx(np.log(0.8), abs=0.01)
+    r = np.exp(new - old)
+    assert ess == pytest.approx(r.sum() ** 2 / (r**2).sum(), rel=1e-9) and 0.5 * x.size < ess < x.size
+    with pytest.raises(ValueError):
+        pe.reweight(old, np.full(x.size, -np.inf))
+
+
+def test_marginal_likelihood_ignores_the_conventions():
+    """Shifting a signal's phase or time by a grid step must not change the likelihood; the true point must win."""
+    pytest.importorskip("bilby")
+    from gwpy.frequencyseries import FrequencySeries
+    from gwpy.timeseries import TimeSeries
+
+    from genrel.gw import pe
+    gps = 1126259462.0
+    rng = np.random.default_rng(2)
+    strain = {i: TimeSeries(rng.normal(0, 1e-23 * np.sqrt(2048), 8 * 4096), t0=gps - 4, sample_rate=4096, name=i) for i in ("H1", "L1")}
+    psds = {i: FrequencySeries(np.full(8193, 1e-46), df=0.25) for i in strain}
+    p = dict(chirp_mass=30.0, mass_ratio=0.8, a_1=0.3, a_2=0.1, tilt_1=0.5, tilt_2=1.0, phi_12=0.3, phi_jl=0.4, theta_jn=0.6,
+             luminosity_distance=400.0, ra=1.0, dec=0.3, psi=0.5, phase=1.0, geocent_time=gps)
+    L = pe.MarginalLikelihood(gps, strain, psds, "IMRPhenomXPHM", n_phase=4, n_azimuth=2)
+    for ifo in L.ifos:
+        ifo.strain_data.frequency_domain_strain = ifo.get_detector_response(L.wg.frequency_domain_strain(p), p)
+    best = L(p)
+    assert best > 50
+    assert L(dict(p, phase=1.0 + np.pi / 2)) == pytest.approx(best, abs=1e-6)
+    assert L(dict(p, phi_jl=0.4 + np.pi)) == pytest.approx(best, abs=1e-6)
+    assert L(dict(p, geocent_time=gps + 0.005)) == pytest.approx(best, abs=0.2)
+    assert L(dict(p, chirp_mass=33.0)) < best - 5
