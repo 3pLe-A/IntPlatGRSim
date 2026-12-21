@@ -148,6 +148,31 @@ def test_unused_einstein_equations_hold():
     assert err[1][0] < 0.35 * err[0][0] and err[1][1] < 0.35 * err[0][1]   # second order
 
 
+def test_misner_sharp_equation_of_motion():
+    """Eq. (1.12) of Misner & Sharp, Phys. Rev. 136, B571 (1964), written for coordinates that move with the fluid:
+    D_t U = -Gamma D_r p / (e + p) - (m + 4 pi r^3 p) / r^2, and D_t m = -4 pi r^2 p U.  The solver uses neither form."""
+    s, err = nr.tov(POLY, 1.28e-3), []
+    for N in (200, 400):
+        dt = 200 / N
+        o = nr.evolve(s.on_grid(N, r_max=30), 18, times=[15 - dt, 15, 15 + dt], pressure_factor=0.8)
+        r, W = o.r, 1 / np.sqrt(1 - o.v**2)
+        U, G, al, X = W * o.v / o.X, (W / o.X)[1], o.alpha[1], o.X[1]
+        w, v, p = W[1], o.v[1], o.p[1]
+        t_ = lambda y: (y[2] - y[0]) / (2 * dt)
+        r_ = lambda y: np.gradient(y[1], r)
+        Dt, Dr = (lambda y: w * (t_(y) / al + v / X * r_(y))), (lambda y: w * (v / al * t_(y) + r_(y) / X))
+        k = (r > 1) & (r < 0.7 * s.R)
+        push = -G * Dr(o.p) / (o.rho[1] * (1 + o.eps_th[1]) + p)
+        pull = -(o.m[1] + 4 * np.pi * r**3 * p) / r**2
+        work = -4 * np.pi * r**2 * p * U[1]
+        rms = lambda y: np.sqrt(np.mean(y[k] ** 2))
+        err.append((rms(Dt(U) - push - pull) / rms(pull), rms(Dt(o.m) - work) / rms(work)))
+        assert rms(push + pull) > 0.05 * rms(pull)      # the star really is out of balance
+    print(err)
+    assert err[1][0] < 5e-3 and err[1][1] < 1e-2
+    assert err[1][0] < 0.4 * err[0][0] and err[1][1] < 0.4 * err[0][1]
+
+
 def _still_gas(N, r_max, rho, T=1e-9, g=5 / 3):
     f = np.linspace(0, r_max, N + 1)
     r = nr.centroids(f)

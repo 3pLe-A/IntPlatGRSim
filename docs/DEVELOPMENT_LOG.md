@@ -227,3 +227,18 @@ restoring H and L_z, 2e-8 M with it. README and STRESS_REPORT updated to match.
   rest. Check: the ratio of the (2,2) and (2,0) modes must be -1.2247 for a head-on collision; found -1.231 at r = 20.
 - **Full-sky calibration**: `gw_pp.py --full-sky` uses jim's nested sampler, because flowMC lost sky positions. Not run yet:
   it waits for the graphics card.
+
+### 02:14 to 03:06: the owner's papers, used as tests
+
+> **Owner:** "Here." (three papers: Misner & Sharp 1964, May & White 1966, Hernandez & Misner 1966)
+
+- **Misner & Sharp, equations (1.12)**: these use coordinates that move with the gas; genrel's do not. The mass law follows
+  exactly by algebra. The equation of motion holds in a numerical run to 6e-5 of the gravity term (400 cells), four times
+  better than with 200 cells. New test: `test_misner_sharp_equation_of_motion`. Its first version looked at a moment when
+  the star passes through balance, where there is nothing to compare; it now looks at the infall.
+- **May & White, Table I** (`scripts/nr_may_white.py`): seven cold neutron spheres that collapse or bounce. Done so far, with
+  their equation of state (i): 1.10 and 1.63 solar masses both collapse to a black hole, as in the paper. genrel's masses are 0.6%
+  higher, which fits a solar mass rounded to 2e33 g in 1966. The other five cases were still running.
+- **Hernandez & Misner**: a time coordinate tied to a distant observer, so that the outer layers can be followed after the
+  centre has collapsed. genrel's slices avoid the horizon in a similar way, but the run stops when it forms. Not implemented.
+- All 16 symbolic tests pass after the phantom-matter change.
