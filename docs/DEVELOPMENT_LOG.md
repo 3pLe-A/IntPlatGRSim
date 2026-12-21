@@ -300,7 +300,7 @@ About 5.8e-4 of the mass is radiated, the same at both radii to 1%. This include
 (before t of about 50 at r = 30). The waves reflect weakly at the grid's refinement boundaries (faint zigzags in the movie). One resolution only:
 no convergence test yet.
 
-### 04:55: core collapse with simplified neutrinos
+### 04:46: core collapse with simplified neutrinos
 
 Same star as at 04:04. Both runs bounce after 47.6 ms (centre passing 1e14 g/cm3).
 
