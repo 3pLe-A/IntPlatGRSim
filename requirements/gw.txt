@@ -1,0 +1,22 @@
+# genrel.gw (Python 3.12), in an environment separate from engine.txt. Versions the test suite was run with.
+numpy==2.3.5
+scipy==1.18.1
+h5py==3.16.0
+astropy==8.0.3
+matplotlib==3.11.2
+lalsuite==8.0.2
+pyseobnr==0.3.7
+gwpy==4.1.0
+gwosc==0.8.3
+bilby==2.8.3
+dynesty==3.1.0
+JimGW==0.6.1       # GPU runs also need the CUDA build of JAX, e.g. pip install "JimGW[cuda]==0.6.1"
+rippleGW==0.5.1
+flowMC==0.6.5
+jax==0.12.1
+qnm==0.4.4
+surfinBH==1.2.7
+sxs==2026.0.8
+ligo.skymap==2.5.4
+corner==2.3.0
+pytest==9.2.0

@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <string>
 
@@ -201,6 +202,7 @@ int lens(const std::string& out, const Args& A) {
 }
 
 int shadows(const std::string& dir, const Args& A) {
+  std::filesystem::create_directories(dir);
   for (double a : {0.0, 0.5, 0.9, 0.998})
     for (bool disk : {false, true}) {
       MetricSpec m;

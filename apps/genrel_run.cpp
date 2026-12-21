@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 
 #include "genrel/fields.hpp"
@@ -66,6 +67,7 @@ int run_scenario(const std::string& name, const std::string& outdir, bool host) 
       f.surfaces.isco_retro = S.isco_retro;
       return 0;
     });
+  std::filesystem::create_directories(outdir);
   const std::string path = outdir + "/" + name + ".h5";
   write_trajectories(path, f);
   std::printf("  wrote %s\n", path.c_str());

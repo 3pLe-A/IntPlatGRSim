@@ -1,0 +1,12 @@
+# Python bindings, symbolic solver and tests of the engine (Python 3.12). Versions the test suite was run with.
+numpy==2.5.5
+scipy==1.18.1
+h5py==3.16.0
+astropy==8.0.3
+matplotlib==3.11.2
+sympy==1.14.0
+nanobind==3.1.0
+pytest==9.2.0
+passagemath-standard==10.8.16  # SageManifolds, for genrel.symbolic
+healpy==1.20.1                 # only scripts/cosmo_cmb_sky.py
+# camb==2.0.5                  # only scripts/cosmo_vs_camb.py; read docs/THIRD_PARTY.md first
