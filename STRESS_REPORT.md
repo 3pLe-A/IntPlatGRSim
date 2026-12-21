@@ -161,6 +161,9 @@ time. There is thermal headroom left.
 ## Still open
 
 - Numerical relativity only in spherical symmetry: no rotating collapse.
+- Black-hole mergers in 3D (AthenaK): only a head-on collision, at one resolution. No orbiting merger.
+- Reweighting GW250114 to better waveform models leaves 7 to 32 usable samples of 2000, so its estimates still rest on
+  IMRPhenomXPHM. For GW150914 it works with IMRPhenomXPNR (407 of 2000) and the shifts are small.
 - No chart through Kerr's ring.
 - Collapse or bounce of neutron spheres (May & White 1966, Table I): 6 of 7 cases agree. A sphere of 0.892 solar masses
   bounces in the paper and collapses in genrel, whose dividing mass is 0.86 to 0.89. Cause unknown; not a matter of resolution.

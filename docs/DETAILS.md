@@ -450,6 +450,10 @@ is not computed. For dust, the count of rest mass drifts by 3% (3200 cells) to 2
 (200 cells) shortly before the horizon forms; the total mass is not affected. The
 radiation closure gives about 7% too little light from a ball with a sharp edge.
 
+**Core collapse** (`scripts/nr_core_run.py`, movie `scripts/nr_core_movie.py`): a 1.42 solar-mass core bounces after
+48 ms at 5.6e14 g/cm³. Without neutrinos the shock leaves the star about 45 ms later; with the simple neutrino model it
+stalls near 208 km. Do not read the neutrino brightness as a prediction (one energy group, no chemistry).
+
 ## Black-hole mergers in three dimensions (AthenaK)
 
 The full equations without symmetry are solved by
@@ -460,3 +464,7 @@ Copy the `.cpp` into AthenaK's `src/pgen/z4c/`, configure with `-DPROBLEM=z4c/z4
 in the run folder (otherwise the wave output is lost without a message), and run
 `athena -i head_on.athinput`. On an RTX 4080 SUPER
 AthenaK updates 13 million cells per second in double precision and fits about 7 million cells.
+
+Result (equal masses, at rest 6 M apart, `scripts/nr_merger_check.py`): the merged hole rings at Mω = 0.3744 − 0.0890i,
+against 0.3737 − 0.0890i in theory, and about 5.8e-4 of the mass is radiated, including the spurious burst in the initial data.
+One resolution only, no convergence test. `scripts/nr_merger_movie.py` renders it.
