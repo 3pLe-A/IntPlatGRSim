@@ -1,0 +1,117 @@
+<comment>
+problem = head-on collision of two equal black holes released from rest (Brill-Lindquist data), M = 1
+
+<job>
+basename = headon
+
+<mesh>
+nghost = 4
+nx1    = 64
+x1min  = -128
+x1max  = 128
+ix1_bc = outflow
+ox1_bc = outflow
+nx2    = 64
+x2min  = -128
+x2max  = 128
+ix2_bc = outflow
+ox2_bc = outflow
+nx3    = 64
+x3min  = -128
+x3max  = 128
+ix3_bc = outflow
+ox3_bc = outflow
+
+<meshblock>
+nx1 = 16
+nx2 = 16
+nx3 = 16
+
+<time>
+evolution  = dynamic
+integrator = rk4
+cfl_number = 0.25
+nlim       = -1
+tlim       = 160
+ndiag      = 200
+
+# Fixed nested boxes; spacing 4 M outside, halved at each level
+<mesh_refinement>
+refinement       = static
+max_nmb_per_rank = 1200
+num_levels       = 8
+
+<refined_region1>
+level = 2
+x1min = -31
+x1max = 31
+x2min = -31
+x2max = 31
+x3min = -31
+x3max = 31
+
+<refined_region2>
+level = 4
+x1min = -7
+x1max = 7
+x2min = -7
+x2max = 7
+x3min = -7
+x3max = 7
+
+<refined_region3>
+level = 6
+x1min = -3.9
+x1max = 3.9
+x2min = -1.9
+x2max = 1.9
+x3min = -1.9
+x3max = 1.9
+
+<refined_region4>
+level = 7
+x1min = -3.7
+x1max = 3.7
+x2min = -0.7
+x2max = 0.7
+x3min = -0.7
+x3max = 0.7
+
+<z4c>
+lapse_oplog     = 2.0
+lapse_harmonicf = 1.0
+lapse_harmonic  = 0.0
+lapse_advect    = 1.0
+shift_eta       = 2.0
+shift_advect    = 1.0
+diss            = 0.2
+chi_div_floor   = 1e-05
+damp_kappa1     = 0.02
+damp_kappa2     = 0.0
+nrad_wave_extraction = 2
+extraction_radius_0  = 20
+extraction_radius_1  = 30
+extraction_nlev      = 20
+waveform_dt          = 0.25
+
+<problem>
+m1 = 0.5
+m2 = 0.5
+x1 = 3.0
+x2 = -3.0
+
+<output1>
+file_type = hst
+dt        = 0.5
+
+<output2>
+file_type = bin
+variable  = z4c
+dt        = 0.5
+slice_x3  = 0.001
+
+<output3>
+file_type = bin
+variable  = weyl
+dt        = 0.5
+slice_x3  = 0.001

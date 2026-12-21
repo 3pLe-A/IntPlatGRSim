@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional, Union
 
-SYMMETRIES = ("static_spherical", "stationary_axisymmetric", "flrw", "bianchi_I", "ltb")
+SYMMETRIES = ("static_spherical", "stationary_axisymmetric", "flrw", "bianchi_I", "ltb", "dynamic_spherical")
 MATTER = ("vacuum", "perfect_fluid", "maxwell", "scalar_field", "dust")
 
 Number = Union[int, float, str]
@@ -15,7 +15,8 @@ Number = Union[int, float, str]
 class Assumptions:
     """What the user assumes about the spacetime.
 
-    symmetry : static_spherical | stationary_axisymmetric | flrw | bianchi_I | ltb
+    symmetry : static_spherical | stationary_axisymmetric | flrw | bianchi_I | ltb |
+               dynamic_spherical (time-dependent: solved numerically by genrel.symbolic.evolve)
     matter   : vacuum | perfect_fluid | maxwell | scalar_field | dust
     cosmological_constant : include a Lambda g_ab term
     k        : FLRW spatial curvature sign (-1, 0, +1)

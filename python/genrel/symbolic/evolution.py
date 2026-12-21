@@ -160,5 +160,62 @@ def write_header(path=HEADER) -> str:
     return str(path)
 
 
+PARAMETERS = {
+    "initial": "star (default) or dust_ball",
+    "rho_c": "star: central rest-mass density", "K": "star: P = K rho^Gamma", "Gamma": "star: adiabatic exponent",
+    "Gamma2": "exponent above rho_nuc", "rho_nuc": "density where the matter stiffens", "Gamma_th": "thermal exponent",
+    "M": "dust_ball: mass", "R0": "dust_ball: radius",
+    "pressure_factor": "multiplies the initial pressure", "push": "inward velocity amplitude / c",
+    "Lambda": "cosmological constant", "neutrino_opacity": "0 or absent: no radiation; 1: rough physical value",
+    "t_end": "final time", "N": "cells", "r_max": "outer radius", "snapshots": "stored slices",
+}
+
+
+def evolve(assumptions):
+    """Physical assumptions in, numerical solution of the Einstein equations out.
+
+    Derives the evolution equations, makes sure that the compiled solver contains exactly these, builds initial
+    data that satisfy the constraints, and runs.  Returns (EvolutionSystem, genrel.nr.Simulation).
+
+        evolve(Assumptions("dynamic_spherical", "perfect_fluid",
+                           parameters=dict(rho_c=8e-3, K=100, Gamma=2, push=0.01, t_end=200)))"""
+    import numpy as np
+
+    from .. import nr
+
+    A, p = assumptions, dict(assumptions.parameters)
+    if A.symmetry != "dynamic_spherical":
+        raise ValueError("evolve() needs symmetry='dynamic_spherical'; use solve() for the other symmetries")
+    if A.matter not in ("perfect_fluid", "dust"):
+        raise NotImplementedError(f"no evolution equations for matter {A.matter!r} yet")
+    if unknown := set(p) - set(PARAMETERS):
+        raise ValueError(f"unknown parameters {sorted(unknown)}; known: {', '.join(PARAMETERS)}")
+    if p.get("Lambda") and not A.cosmological_constant:
+        raise ValueError("Lambda is set but cosmological_constant is False")
+    system = derive()
+    if system.remaining != 0:
+        raise ArithmeticError("the derived system does not satisfy every Einstein equation")
+    if HEADER.exists() and HEADER.read_text() != header_text(system):
+        raise RuntimeError(f"{HEADER.name} differs from the equations just derived: run "
+                           "`python -m genrel.symbolic.evolution` and rebuild")
+    N, kind = int(p.get("N", 800)), p.get("initial", "dust_ball" if A.matter == "dust" else "star")
+    if (kind == "dust_ball") != (A.matter == "dust"):
+        raise ValueError("dust starts from initial='dust_ball', a perfect fluid from initial='star'")
+    if kind == "dust_ball":
+        ini = nr.uniform_dust(p.get("M", 1.0), p.get("R0", 10.0), N, p.get("r_max"))
+    else:
+        if missing := {"rho_c", "K", "Gamma"} - set(p):
+            raise ValueError(f"a star needs the parameters {sorted(missing)}")
+        eos = (nr.Eos.stiffening(p["K"], p["Gamma"], p.get("Gamma2", 2.5), p["rho_nuc"], p.get("Gamma_th", 1.5))
+               if "rho_nuc" in p else nr.Eos.polytrope(p["K"], p["Gamma"]))
+        ini = nr.tov(eos, p["rho_c"]).on_grid(N, p.get("r_max"))
+    push, R = p.get("push", 0.0), ini.surface
+    k = p.get("neutrino_opacity", 0)
+    sim = nr.evolve(ini, p.get("t_end", 200.0), int(p.get("snapshots", 200)), pressure_factor=p.get("pressure_factor", 1.0),
+                    velocity=(lambda r: -push * np.sin(np.pi * np.minimum(r / R, 1))) if push else None,
+                    radiation=nr.Radiation.neutrinos(k) if k else None, Lambda=p.get("Lambda", 0.0))
+    return system, sim
+
+
 if __name__ == "__main__":
     print(write_header())

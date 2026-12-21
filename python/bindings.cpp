@@ -201,6 +201,24 @@ NB_MODULE(_core, m) {
           [](MetricSpec& s, const std::vector<double>& p) {
             for (int i = 0; i < 3; ++i) s.kasner[i] = p.at(i);
           })
+      .def("set_evolved",
+           [](MetricSpec& s, double t0, double t1, double r_scale, double r_max, double mass,
+              nb::ndarray<const double, nb::ndim<2>, nb::c_contig, nb::device::cpu> ln_alpha,
+              nb::ndarray<const double, nb::ndim<2>, nb::c_contig, nb::device::cpu> m_r3, const std::vector<double>& surface_r,
+              const std::vector<double>& surface_v) {
+             if (ln_alpha.shape(0) != m_r3.shape(0) || ln_alpha.shape(1) != m_r3.shape(1))
+               throw std::invalid_argument("ln_alpha and m_r3 need the same shape (times, radii)");
+             EvolvedTable q;
+             q.nt = int(ln_alpha.shape(0)); q.nr = int(ln_alpha.shape(1));
+             q.t0 = t0; q.t1 = t1; q.r_scale = r_scale; q.r_max = r_max; q.mass = mass;
+             q.ln_alpha.assign(ln_alpha.data(), ln_alpha.data() + ln_alpha.size());
+             q.m_r3.assign(m_r3.data(), m_r3.data() + m_r3.size());
+             q.surface_r = surface_r; q.surface_v = surface_v;
+             s.name = "evolved_spherical"; s.M = mass; s.a = 0;
+             s.evolved = std::move(q);
+           },
+           "t0"_a, "t1"_a, "r_scale"_a, "r_max"_a, "mass"_a, "ln_alpha"_a, "m_r3"_a, "surface_r"_a = std::vector<double>{},
+           "surface_v"_a = std::vector<double>{}, "Tables of a numerical solution; see genrel.nr.Simulation.metric_spec().")
       .def_rw("cosmo", &MetricSpec::cosmo)
       .def_rw("t_min", &MetricSpec::t_min)
       .def_rw("t_max", &MetricSpec::t_max);
@@ -259,7 +277,7 @@ NB_MODULE(_core, m) {
       [](const MetricSpec& spec, const std::vector<double>& x, const std::vector<double>& v, double mu2, double t0) {
         if (x.size() != 3 || v.size() != 3) throw std::invalid_argument("x and v need 3 components");
         const double xx[3] = {x.at(0), x.at(1), x.at(2)}, vv[3] = {v.at(0), v.at(1), v.at(2)};
-        if (spec.name == "flrw") need_engine();  // its table lives in Kokkos memory
+        if (spec.name == "flrw" || spec.name == "evolved_spherical") need_engine();  // its table lives in Kokkos memory
         return with_metric(spec, [&](const auto& m) { return as_vec(state_from_velocity(m, xx, vv, mu2, t0)); });
       },
       "spec"_a, "x"_a, "v"_a, "mu2"_a = 1.0, "t0"_a = 0.0);
@@ -269,7 +287,7 @@ NB_MODULE(_core, m) {
         if (y.size() != kStateSize) throw std::invalid_argument("a state needs 8 components");
         State s{};
         std::copy(y.begin(), y.end(), s.begin());
-        if (spec.name == "flrw") need_engine();
+        if (spec.name == "flrw" || spec.name == "evolved_spherical") need_engine();
         const Invariants I = with_metric(spec, [&](const auto& m) { return invariants(m, s.data()); });
         return std::vector<double>{I.H, I.E, I.Lz, I.Q};
       },

@@ -6,13 +6,14 @@
 #include <string>
 
 #include "genrel/cosmology.hpp"
+#include "genrel/evolved.hpp"
 #include "genrel/metrics.hpp"
 
 namespace genrel {
 
 struct MetricSpec {
   // minkowski | schwarzschild | kerr | schwarzschild_de_sitter | kasner |
-  // constant_density_star | flrw | oppenheimer_snyder
+  // constant_density_star | flrw | oppenheimer_snyder | evolved_spherical
   std::string name = "kerr";
   double M = 1.0, a = 0.0;
   double Lambda = 0.0;                                   // schwarzschild_de_sitter
@@ -21,6 +22,7 @@ struct MetricSpec {
   double kasner[3] = {-1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0};  // kasner exponents
   cosmo::Params cosmo;                                   // flrw
   double t_min = 0.0, t_max = 0.0;                       // flrw table range (Mpc)
+  EvolvedTable evolved;                                  // evolved_spherical: a numerical solution
 };
 
 inline cosmo::FLRW make_flrw(const MetricSpec& s) {
@@ -69,6 +71,7 @@ decltype(auto) with_metric(const MetricSpec& s, F&& f) {
   if (s.name == "constant_density_star") return f(ConstantDensityStar{s.M, 0.0, s.R});
   if (s.name == "flrw") return f(make_flrw(s));
   if (s.name == "oppenheimer_snyder") return f(OppenheimerSnyder{s.M, 0.0, s.T0});
+  if (s.name == "evolved_spherical") return f(EvolvedSpherical::from_table(s.evolved));
   throw std::runtime_error("unknown metric: " + s.name);
 }
 

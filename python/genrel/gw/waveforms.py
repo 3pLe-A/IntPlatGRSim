@@ -34,6 +34,8 @@ class Binary:
     tc: float = 1126259462.4      # GPS time of the merger at the geocentre
     ecc: float = 0.0
     f_ref: float = 20.0
+    lambda1: float = 0.0          # tidal deformability of body 1 (0 for a black hole)
+    lambda2: float = 0.0
 
     @property
     def mchirp(self):
@@ -55,6 +57,16 @@ def _check(b: Binary, approximant, srate):
     if b.ecc and approximant not in ECCENTRIC:
         raise ValueError(f"{approximant} is a quasi-circular model and would ignore the eccentricity e = {b.ecc}; "
                          f"use one of {ECCENTRIC}")
+    if min(b.lambda1, b.lambda2) < 0:
+        raise ValueError("tidal deformabilities must be >= 0")
+    if (b.lambda1 or b.lambda2) and approximant not in TIDAL:
+        raise ValueError(f"{approximant} would ignore the tidal deformability; use one of {TIDAL}")
+    if approximant.startswith("IMRPhenomX") and min(b.chi1[2], b.chi2[2]) < -0.8:
+        warnings.warn(f"{approximant} drifts from other models for aligned spins below -0.8 (mismatch up to 8%); "
+                      "SEOBNRv5PHM and IMRPhenomTPHM agree with each other there", RuntimeWarning, stacklevel=3)
+    if b.q < 0.05 and not approximant.startswith("EccentricFD"):
+        warnings.warn(f"mass ratio 1/{1 / b.q:.0f}: no comparable-mass model is calibrated to numerical relativity here; "
+                      "models differ by 10-19% at 1/100", RuntimeWarning, stacklevel=3)
     f_ring = 0.085 / ((b.m1 + b.m2) * lal.MTSUN_SI)  # ~ (2,2) ringdown of a remnant with spin 0.7
     if f_ring > srate / 2:
         warnings.warn(f"the merger-ringdown (~{f_ring:.0f} Hz) lies above the Nyquist frequency {srate / 2:.0f} Hz "
@@ -63,6 +75,16 @@ def _check(b: Binary, approximant, srate):
 
 # Models that really use Binary.ecc (the eccentricity at f_min, with zero relativistic anomaly).
 ECCENTRIC = ("SEOBNRv5EHM",)
+# Models that use lambda1 and lambda2 (neutron stars).
+TIDAL = ("IMRPhenomXP_NRTidalv3", "IMRPhenomXAS_NRTidalv3", "IMRPhenomXP_NRTidalv2", "IMRPhenomD_NRTidalv2")
+
+
+def _lal_dict(b: Binary):
+    pars = lal.CreateDict()
+    if b.lambda1 or b.lambda2:
+        lalsim.SimInspiralWaveformParamsInsertTidalLambda1(pars, b.lambda1)
+        lalsim.SimInspiralWaveformParamsInsertTidalLambda2(pars, b.lambda2)
+    return pars
 
 
 def _seob_params(b: Binary, approximant, srate, f_min):
@@ -83,7 +105,7 @@ def polarizations(b: Binary, approximant="IMRPhenomXPHM", srate=4096, f_min=20.0
         from pyseobnr.generate_waveform import GenerateWaveform
         hp, hc = GenerateWaveform(_seob_params(b, approximant, srate, f_min)).generate_td_polarizations()
     else:
-        pars = lal.CreateDict()
+        pars = _lal_dict(b)
         hp, hc = lalsim.SimInspiralChooseTDWaveform(
             b.m1 * lal.MSUN_SI, b.m2 * lal.MSUN_SI, *b.chi1, *b.chi2, b.distance * 1e6 * lal.PC_SI, b.iota, b.phase,
             0.0, b.ecc, 0.0, 1.0 / srate, f_min, b.f_ref, pars, lalsim.GetApproximantFromString(approximant))
@@ -100,7 +122,7 @@ def modes(b: Binary, approximant="IMRPhenomXPHM", srate=4096, f_min=20.0, lmax=4
         gen = GenerateWaveform(_seob_params(b, approximant, srate, f_min))
         t, hlm = gen.generate_td_modes()
         return np.asarray(t), {k: np.asarray(v) for k, v in hlm.items()}
-    pars = lal.CreateDict()
+    pars = _lal_dict(b)
     hl = lalsim.SimInspiralChooseTDModes(
         b.phase, 1.0 / srate, b.m1 * lal.MSUN_SI, b.m2 * lal.MSUN_SI, *b.chi1, *b.chi2, f_min, b.f_ref,
         b.distance * 1e6 * lal.PC_SI, pars, lmax, lalsim.GetApproximantFromString(approximant))
@@ -172,3 +194,25 @@ def mismatch(h1, h2, srate, ifo="H1", fmin=20.0):
     Z[: f.size][m] = a[m] * np.conj(c[m]) / S[m]
     z = 4 * df * np.fft.ifft(Z) * n
     return float(1 - np.max(np.abs(z)) / (na * nc))
+
+
+def model_error(b: Binary, models=("IMRPhenomXPHM", "SEOBNRv5PHM", "NRSur7dq4", "IMRPhenomTPHM"), srate=4096, f_min=20.0,
+                ifo="H1", n_parameters=8):
+    """How far the models disagree for this binary, and the SNR above which that matters.
+
+    Returns {"mismatch": {(a, b): value}, "worst": value, "snr_limit": value, "failed": {model: reason}}.  Two models
+    can be told apart, and so bias an analysis, once SNR^2 > D / (2 mismatch) for D parameters (Chatziioannou et al.,
+    Phys. Rev. D 95, 104004).  The mismatch is maximised over time and phase only, so the limit is a cautious one."""
+    h, failed = {}, {}
+    for name in models:
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                h[name] = polarizations(b, name, srate, f_min)[1]
+        except Exception as e:  # models refuse parameters outside their range
+            failed[name] = str(e).splitlines()[0][:200] if str(e) else type(e).__name__
+    names = list(h)
+    mm = {(p, q): mismatch(h[p], h[q], srate, ifo, f_min) for i, p in enumerate(names) for q in names[i + 1:]}
+    worst = max(mm.values()) if mm else float("nan")
+    return {"mismatch": mm, "worst": worst, "snr_limit": float(np.sqrt(n_parameters / (2 * worst))) if mm else 0.0,
+            "failed": failed}

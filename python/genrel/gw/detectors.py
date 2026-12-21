@@ -119,16 +119,40 @@ def optimal_snr(h_t, srate, name, fmin=20.0):
 
 
 def matched_filter_snr(data_t, template_t, srate, name, fmin=20.0):
-    """Peak matched-filter SNR over time and phase (template normalised)."""
+    """Peak matched-filter SNR over time and phase (template normalised).
+    A loud glitch also gives a large value: use `trigger` to tell the two apart."""
+    return trigger(data_t, template_t, srate, name, fmin, bins=1)["snr"]
+
+
+def trigger(data_t, template_t, srate, name, fmin=20.0, bins=16):
+    """Matched filter with Allen's chi-squared test (Phys. Rev. D 71, 062001).
+
+    The template is cut into `bins` frequency bands that should contribute equally.  A real signal does that;
+    a glitch puts its power elsewhere.  Returns the SNR, chi2 per degree of freedom (about 1 for a signal in
+    Gaussian noise) and the reweighted SNR, which falls quickly when chi2 is large."""
     n = len(data_t)
     f = np.fft.rfftfreq(n, 1 / srate)
     S = psd(name, f)
-    m = (f >= fmin) & np.isfinite(S)
+    m = (f >= fmin) & np.isfinite(S) & (S > 0)
     d, h = np.fft.rfft(data_t) / srate, np.fft.rfft(template_t, n) / srate
     df = f[1] - f[0]
-    sig = np.sqrt(inner(h, h, S, df, fmin, f))
-    # complex SNR time series: positive frequencies only, inverse FFT over the full length
-    Z = np.zeros(n, complex)
-    Z[: f.size][m] = d[m] * np.conj(h[m]) / S[m]
-    z = 4 * df * np.fft.ifft(Z) * n
-    return float(np.max(np.abs(z)) / sig)
+    power = np.zeros(f.size)
+    power[m] = 4 * df * np.abs(h[m]) ** 2 / S[m]
+    sig2 = power.sum()
+    if not sig2 > 0:
+        raise ValueError(f"the template has no power above {fmin} Hz")
+    part = np.minimum((np.cumsum(power) / sig2 * bins).astype(int), bins - 1)
+    frac = np.bincount(part, power, bins) / sig2  # bands hold whole frequency bins, so not exactly 1/bins
+    z = np.zeros((bins, n), complex)
+    for k in range(bins):
+        on = m & (part == k)
+        Z = np.zeros(n, complex)
+        Z[: f.size][on] = d[on] * np.conj(h[on]) / S[on]
+        z[k] = 4 * df * np.fft.ifft(Z) * n / np.sqrt(sig2)
+    total = z.sum(0)
+    k = int(np.argmax(np.abs(total)))
+    snr = float(np.abs(total[k]))
+    chi2 = float(np.sum(np.abs(z[:, k] - frac * total[k]) ** 2 / np.maximum(frac, 1e-300))) if bins > 1 else 0.0
+    r = chi2 / max(2 * bins - 2, 1)
+    return {"snr": snr, "chi2": r, "snr_reweighted": snr if r <= 1 else snr / ((1 + r ** 3) / 2) ** (1 / 6),
+            "index": k}

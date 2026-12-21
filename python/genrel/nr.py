@@ -220,6 +220,37 @@ class Simulation:
         # interpolate in volume, where the enclosed mass is smooth at the centre
         return np.array([np.cbrt(np.interp(fraction * b[0, -1], row, self.faces**3)) for row in b])
 
+    def metric_spec(self, nt=600, nr=600, surface=0.999):
+        """The solution as a GPU metric, for genrel's ray tracer and orbit integrator (areal Cartesian coordinates).
+
+        surface : fraction of the rest mass inside the opaque surface that the ray tracer stops at (None: the
+                  star is transparent)"""
+        from scipy.interpolate import PchipInterpolator
+
+        from . import _core
+
+        n = len(self.t)
+        if n < 4:
+            raise ValueError("the metric needs at least 4 snapshots")
+        f, r = self.faces, self.r
+        rmax, scale = float(r[-1]), float(max(4 * (f[1] - f[0]), 1e-2 * r[-1]))
+        R = scale * np.sinh(np.linspace(0, np.arcsinh(rmax / scale), nr))
+        T = np.linspace(self.t[0], self.t[-1], nt)
+        # even in r at the centre: continue both functions to -r
+        both = lambda y: np.concatenate([y[:, 2::-1], y], axis=1)
+        rr = np.concatenate([-r[2::-1], r])
+        tab = lambda y: PchipInterpolator(self.t, PchipInterpolator(rr, both(y), axis=1)(R), axis=0)(T)
+        la, mu = tab(np.log(self.alpha)), tab(self.m / r**3)
+        sr = sv = []
+        if surface is not None:
+            s = self.shell_radius(surface)
+            v = np.array([np.interp(a, r, b) for a, b in zip(s, self.v)])
+            sr, sv = (PchipInterpolator(self.t, y)(T).tolist() for y in (s, v))
+        spec = _core.MetricSpec()
+        spec.set_evolved(float(T[0]), float(T[-1]), scale, rmax, float(self.m[-1, -1]), np.ascontiguousarray(la),
+                         np.ascontiguousarray(mu), sr, sv)
+        return spec
+
     def stress(self):
         """Total E, S, P_r, P_t in the frame of static observers."""
         e = self.eos.native()

@@ -210,3 +210,33 @@ def run_bilby(event_gps, strain, psds, outdir, approximant="IMRPhenomXPHM", fidu
                             label=label, conversion_function=bilby.gw.conversion.generate_all_bbh_parameters,
                             sample="acceptance-walk", naccept=60, check_point_delta_t=1800, resume=False)
     return res, time.time() - t0
+
+
+def combine_models(samples, log_evidence, mismatches, seed=0):
+    """One posterior from several waveform models, each trusted where it is accurate.
+
+    samples: {model: array (n, d)}, log_evidence: {model: ln Z}, mismatches: {model: array (n, number of models)},
+    the mismatch of every model (in the order of `samples`) against numerical relativity or a surrogate of it, at
+    each of that model's samples.  The prior probability of a model at a point is M^-4 / sum M^-4 (Hoy et al.,
+    Nature Astronomy 2025, doi:10.1038/s41550-025-02579-7).  They put it into the sampler; here finished runs are
+    reweighted, which gives the same posterior as long as the runs cover it.
+
+    Returns (samples, {model: probability}, effective number of samples)."""
+    names = list(samples)
+    logw = []
+    for i, name in enumerate(names):
+        mm = np.asarray(mismatches[name], float)
+        if mm.shape != (len(samples[name]), len(names)) or not np.all(mm > 0):
+            raise ValueError(f"{name}: need one positive mismatch per sample and model")
+        l4 = -4 * np.log(mm)
+        prior = l4[:, i] - np.logaddexp.reduce(l4, axis=1)
+        logw.append(log_evidence[name] - np.log(len(mm)) + prior)
+    prob = np.array([np.logaddexp.reduce(w) for w in logw])
+    prob = np.exp(prob - np.logaddexp.reduce(prob))
+    w = np.concatenate(logw)
+    w = np.exp(w - w.max())
+    w /= w.sum()
+    x = np.concatenate([np.asarray(samples[n]) for n in names])
+    ess = 1 / np.sum(w ** 2)
+    pick = np.random.default_rng(seed).choice(len(x), size=max(1, int(ess)), p=w)
+    return x[pick], dict(zip(names, prob.tolist())), float(ess)

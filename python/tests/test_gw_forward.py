@@ -107,3 +107,74 @@ def test_projection_is_band_limited_and_warns_when_cutting():
         wf.project(b, np.arange(-60 * fs, fs) / fs, np.ones(61 * fs), np.ones(61 * fs), ("H1",), fs)
     with pytest.warns(RuntimeWarning, match="Nyquist"):
         wf.polarizations(wf.Binary(m1=1.4, m2=1.4), "IMRPhenomXPHM", 4096, 200.0)
+
+
+def test_glitch_is_not_a_signal():
+    fs, T = 4096, 16
+    t, hp, _ = wf.polarizations(wf.Binary(), "IMRPhenomXPHM", fs, 20.0)
+    h = np.zeros(T * fs)
+    n = min(len(hp), 8 * fs)
+    h[10 * fs - n:10 * fs] = hp[-n:]
+    s0 = det.optimal_snr(h, fs, "H1")
+    x = (np.arange(T * fs) - 6 * fs) / fs
+    g = np.sin(2 * np.pi * 150 * x) * np.exp(-(x / 0.01) ** 2)
+    g *= 100 / det.optimal_snr(g, fs, "H1")
+    chi2 = []
+    for seed in range(12):
+        noise = det.colored_noise("H1", T, fs, seed)
+        a = det.trigger(noise + 20 * h / s0, h, fs, "H1")
+        b = det.trigger(noise + g, h, fs, "H1")
+        chi2.append(a["chi2"])
+        assert a["snr_reweighted"] > 0.85 * a["snr"] and abs(a["snr"] - 20) < 4
+        assert b["snr"] > 30 and b["snr_reweighted"] < 8  # the plain SNR alone would call this a detection
+        assert a["snr"] == pytest.approx(det.matched_filter_snr(noise + 20 * h / s0, h, fs, "H1"), rel=1e-9)
+    # chi2 per degree of freedom: mean 1, standard deviation sqrt(2 / 30) for a signal in Gaussian noise
+    assert abs(np.mean(chi2) - 1) < 4 * np.sqrt(2 / 30 / 12)
+
+
+def test_tides_follow_the_leading_order_phase():
+    """Tides advance the phase by -(39/2) Lambda_tilde x^5 * 3/(128 eta) x^-5/2 (Flanagan & Hinderer)."""
+    b = wf.Binary(1.4, 1.4, iota=0.0, distance=100, f_ref=40.0)
+    with pytest.raises(ValueError):
+        wf.polarizations(wf.Binary(1.4, 1.4, lambda1=400, lambda2=400), "IMRPhenomXPHM", 8192, 40)
+    with pytest.raises(ValueError):
+        wf.polarizations(wf.Binary(1.4, 1.4, lambda1=-1), "IMRPhenomXP_NRTidalv3", 8192, 40)
+    with pytest.warns(RuntimeWarning, match="-0.8"):
+        wf._check(wf.Binary(30, 30, chi1=(0, 0, -0.9)), "IMRPhenomXPHM", 4096)
+    phase = {}
+    f = np.linspace(40.0, 120.0, 200)
+    import lalsimulation as ls
+    for lam in (0.0, 400.0):
+        c = wf.Binary(1.4, 1.4, distance=100, iota=0.0, f_ref=40.0, lambda1=lam, lambda2=lam)
+        h, _ = ls.SimInspiralChooseFDWaveform(
+            1.4 * lal.MSUN_SI, 1.4 * lal.MSUN_SI, 0, 0, 0, 0, 0, 0, 100e6 * lal.PC_SI, 0, 0, 0, 0, 0, 1 / 256, 30.0, 2048.0,
+            40.0, wf._lal_dict(c), ls.GetApproximantFromString("IMRPhenomXP_NRTidalv3"))
+        ff = np.arange(h.data.length) * h.deltaF
+        on = (ff > 35) & (ff < 125)
+        phase[lam] = np.interp(f, ff[on], np.unwrap(np.angle(h.data.data[on])))
+    d = phase[400.0] - phase[0.0]
+    x = (np.pi * 2.8 * MSUN_S * f) ** (2 / 3)
+    lo = 3 / (128 * 0.25) * 39 / 2 * 400 * x ** 2.5
+    # a time and a phase shift are free
+    A = np.vstack([np.ones_like(f), f]).T
+    fit = lambda y: y - A @ np.linalg.lstsq(A, y, rcond=None)[0]
+    ratio = np.dot(fit(d), fit(lo)) / np.dot(fit(lo), fit(lo))
+    assert 0.8 < abs(ratio) < 1.4
+
+
+def test_model_error_and_combination():
+    e = wf.model_error(wf.Binary(), ("IMRPhenomXPHM", "IMRPhenomTPHM", "NoSuchModel"))
+    assert 0 < e["worst"] < 0.02 and e["snr_limit"] > 10 and list(e["failed"]) == ["NoSuchModel"]
+    from genrel.gw.pe import combine_models
+    rng = np.random.default_rng(1)
+    s = {"good": rng.normal(0, 1, (4000, 1)), "bad": rng.normal(3, 1, (4000, 1))}
+    lnz = {"good": 0.0, "bad": 0.0}
+    same = {k: np.full((4000, 2), 0.01) for k in s}
+    x, p, ess = combine_models(s, lnz, same)
+    assert p["good"] == pytest.approx(0.5) and ess == pytest.approx(8000)
+    better = {k: np.tile([0.001, 0.01], (4000, 1)) for k in s}
+    x, p, _ = combine_models(s, lnz, better)
+    assert p["good"] == pytest.approx(1 / (1 + 1e-4)) and abs(x.mean()) < 0.1
+    # evidence still counts: e^12 against 10^4
+    _, p, _ = combine_models(s, {"good": 0.0, "bad": 12.0}, better)
+    assert p["bad"] == pytest.approx(np.exp(12) / (np.exp(12) + 1e4), rel=1e-6)

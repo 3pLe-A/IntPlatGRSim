@@ -7,8 +7,8 @@ Q-transforms, and Bayesian parameter estimation (Bilby/dynesty on CPU, jim/rippl
 with JAX on the GPU).  Heavy lifting stays in LAL C code or JAX kernels.
 """
 from . import detectors
-from .detectors import antenna, colored_noise, delay, matched_filter_snr, optimal_snr, psd
-from .waveforms import Binary, mismatch, modes, polarizations, project, sum_modes
+from .detectors import antenna, colored_noise, delay, matched_filter_snr, optimal_snr, psd, trigger
+from .waveforms import Binary, mismatch, model_error, modes, polarizations, project, sum_modes
 
-__all__ = ["detectors", "antenna", "colored_noise", "delay", "matched_filter_snr", "optimal_snr", "psd", "Binary",
-           "mismatch", "modes", "polarizations", "project", "sum_modes"]
+__all__ = ["detectors", "antenna", "colored_noise", "delay", "matched_filter_snr", "optimal_snr", "psd", "trigger", "Binary",
+           "mismatch", "model_error", "modes", "polarizations", "project", "sum_modes"]

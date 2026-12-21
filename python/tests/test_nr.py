@@ -190,3 +190,38 @@ def test_solver_terms_are_the_ones_derived_symbolically():
     from genrel.symbolic import evolution as ev
 
     assert ev.HEADER.read_text() == ev.header_text(ev.derive())
+
+
+def test_user_assumptions_to_numerical_solution():
+    pytest.importorskip("sage.all")
+    from genrel.symbolic import Assumptions, evolve
+
+    system, sim = evolve(Assumptions("dynamic_spherical", "dust", parameters=dict(M=1.0, R0=8.0, t_end=100, N=200)))
+    assert system.remaining == 0 and sim.horizon_formed
+    for bad in (dict(rho_c=1e-3), dict(rho_c=1e-3, K=100, Gamma=2, speed=1)):
+        with pytest.raises(ValueError):
+            evolve(Assumptions("dynamic_spherical", "perfect_fluid", parameters=bad))
+
+
+def test_orbit_and_light_in_a_numerical_spacetime():
+    """Outside a collapsing dust ball the numerical metric must act like Schwarzschild's (Birkhoff)."""
+    core = pytest.importorskip("genrel._core")
+    o = nr.evolve(nr.uniform_dust(1.0, 8.0, 800, r_max=40), 60, 200)
+    spec = o.metric_spec()
+    x, v = [14.0, 0.0, 0.0], [0.0, 0.33, 0.0]
+    cfg = core.IntegratorConfig()
+    cfg.t_max, cfg.dt_sample, cfg.max_samples = 60.0, 1.0, 100
+    (y,), _ = core.integrate(spec, [core.state_from_velocity(spec, x, v)], cfg)
+    # the same orbit from the areal-coordinate Schwarzschild geodesic equations
+    from scipy.integrate import solve_ivp
+
+    f0 = 1 - 2 / 14
+    ut = 1 / np.sqrt(f0 - 0.33**2)
+    E, L = f0 * ut, 14 * 0.33 * ut
+    rhs = lambda t, s: [s[1] * (1 - 2 / s[0]) / E, (-1 / s[0]**2 + L * L * (1 / s[0]**3 - 3 / s[0]**4)) * (1 - 2 / s[0]) / E,
+                        L / s[0]**2 * (1 - 2 / s[0]) / E]
+    s = solve_ivp(rhs, (0, 60), [14, 0, 0], rtol=1e-11, atol=1e-13, dense_output=True).sol
+    S = np.array(y.states)
+    t, r = S[:, 0], np.hypot(S[:, 1], S[:, 2])
+    k = t < 59
+    assert k.sum() > 30 and np.max(np.abs(r[k] - s(t[k])[0])) < 2e-3
