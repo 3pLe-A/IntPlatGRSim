@@ -209,3 +209,9 @@ Commits `cfc7752`, `d155f5e` and the one that contains this entry.
 | merger run did not start, then ran out of memory | wrong library picked up outside the environment script; block limit too high; mirror symmetry now halves the grid |
 | merger wave output silently missing | AthenaK creates its `waveforms` folder in the wrong place; noticed before any wave arrived |
 | moving GW250114 to better models left 5-22 usable samples of 2608 | **result not used**; the models define the precession angle differently, being fixed |
+
+### 02:50: measured effect of the orbit fixes
+
+Kerr a = 0.9, default tolerance 1e-10, position error against a run at 1e-13: after 1e5 M 9e-4 M before and
+3e-5 M after; after 1e6 M 0.11 M before and 2e-3 M after. Through a star (R = 4 M) for 1e5 M: 0.014 M without
+restoring H and L_z, 2e-8 M with it. README and STRESS_REPORT updated to match.

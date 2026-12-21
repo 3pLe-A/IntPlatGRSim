@@ -20,6 +20,8 @@ C++20 with Kokkos; Python drives it.
   symbolic solver derives the equations, solves the cases it knows how to
   solve, checks the solution by substituting it back, and names it. Solved
   metrics can be compiled into the engine.
+- **Collapsing stars**: Einstein's equations solved numerically in spherical symmetry, with
+  pressure, shocks and radiation, from equations the symbolic solver derives.
 - **Cosmology**: expansion history and distances; with
   [CLASS](https://github.com/lesgourg/class_public), the cosmic microwave
   background and matter spectra; perturbative structure formation.
@@ -32,25 +34,23 @@ C++20 with Kokkos; Python drives it.
 Read these before you rely on a result. [STRESS_REPORT.md](STRESS_REPORT.md)
 has the full list with numbers.
 
-- **No numerical relativity.** genrel does not evolve Einstein's equations in
-  general. Mergers come from published waveform models, and merger movies are
-  reconstructions from them.
-- **Stellar collapse is pressureless dust** (Oppenheimer–Snyder): no pressure,
-  rotation, shocks or emitted waves.
+- **Numerical relativity: spherical symmetry only.** genrel evolves Einstein's equations with
+  pressure, shocks and simplified radiation for spherical stars. It has no rotation or magnetic fields, and the
+  computed spacetime ends where a horizon forms. Real neutrino physics is only roughly
+  imitated. In full 3D, `extern/athenak` sets up a head-on black-hole collision for the separate code
+  [AthenaK](https://github.com/IAS-Astrophysics/athenak). The older merger movies are reconstructions from waveform models.
 - **The symbolic solver covers a fixed set of symmetries and matter types**, not
   arbitrary input. For rotating (axisymmetric) spacetimes and scalar fields it gives the equations only.
 - **Waveform models fail in places.** Do not trust any of them near mass ratio
-  1/100, or IMRPhenomXPHM for spins below −0.8. At mass ratio 1/8 with strongly
-  tilted spins the models disagree by 14–19%.
+  1/100, or IMRPhenomXPHM for spins below −0.8 (genrel warns). For strongly tilted spins prefer SEOBNRv5PHM
+  or IMRPhenomTPHM: against the surrogate NRSur7dq4, IMRPhenomXPHM was off by up to 12%.
 - **Parameter estimation can be biased.** Aligned-spin templates gave a wrong
-  mass ratio for a precessing signal already at SNR 5. There is no glitch veto.
-  One of our results, the GW250114 distance with IMRPhenomPv2, lies outside the
-  published 90% interval. The calibration test held sky position, polarisation
+  mass ratio for a precessing signal already at SNR 5. One of our results, the GW250114 distance with
+  IMRPhenomPv2, lies outside the published 90% interval. The calibration test held sky position, polarisation
   and arrival time fixed.
-- **Long or extreme orbits need tighter tolerances**: use `rtol = 1e-12` or
-  smaller beyond 10⁵ M or for spins above 0.9999.
-- **Some paths stop early**: light crossing the equator of a closed universe, and
-  orbits through Kerr's ring, end with status "failed".
+- **Extreme orbits need tighter tolerances**: use `rtol = 1e-12` or smaller for spins above 0.9999.
+- **Orbits through Kerr's ring** end with status "failed". Light crossing the equator of a closed universe
+  needs `stereographic = True` in the metric settings.
 
 ## Quick start
 
@@ -103,6 +103,7 @@ install are skipped. There is no automatic testing service yet.
 - [docs/INSTALL.md](docs/INSTALL.md): installation, settings, known problems
 - [docs/DETAILS.md](docs/DETAILS.md): methods, validation tables, results on GW150914 and GW250114
 - [STRESS_REPORT.md](STRESS_REPORT.md): what broke, what was fixed, what does not work
+- [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md): how genrel was built, with times: requests, tests, fixes
 - [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md): licences and citations of the software and data used
 
 Units are geometric (G = c = 1) with the mass M as the unit of length, except in

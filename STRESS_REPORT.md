@@ -55,11 +55,11 @@ Each has a regression test (`tests/test_limits.py`, `test_collapse.py`,
 | single vs double precision, camera at 100–10⁶ M | same image | shadow areas equal to 0.01% | ✅ |
 | light bending of particles with γ up to 10⁹ | photon limit | converges to 1e-14 rad | ✅ |
 | bound orbits for 10⁷ M (14–110 million steps) | conserved quantities | drift grows exactly as t^1.00; \|dH\| = 5e-7 at default tolerance, 3e-9 at 1e-12 | ✅ |
-| position after 10⁶ M | run at 1e-13 | 0.15 M off at the default 1e-10, 4e-4 M at 1e-12 | ⚠️ tighten the tolerance for long phase-accurate runs |
+| position after 10⁶ M (a = 0.9) | run at 1e-13 | 2e-3 M off at the default 1e-10 (0.11 M without the step that restores H and L_z), 6e-5 M at 1e-12 | ✅ improved 22 December |
 | orbits 5% outside the innermost orbit, a → 1, 10⁴ M | Ω = 1/(r^1.5 + a) | phase off by 0.04–0.21 rad at default tolerance | ⚠️ |
 | orbit deep in the throat, a = 1 − 10⁻⁷ | H = −1/2 | error 3e-3 at 1e-10, 1.3e-6 at 1e-13 | ⚠️ use 1e-13 |
 | whirling orbits near the plunge boundary | exact integral | right to p_s + 10⁻⁵ (8.9 turns); wrong from about 3×10⁻⁶ | 🚫 the margin shrinks as δ², below double precision |
-| orbits through a star's surface, 10⁵ M | conserved H | 1.5e-5 at default, 1.5e-8 at 1e-13 | ⚠️ the density jump costs accuracy |
+| orbits through a star's surface (R = 4 M), 10⁵ M | conserved H; position at 1e-13 | H to 1e-8, position to 2e-8 M at default tolerance (1e-7 and 0.014 M without restoring H and L_z) | ✅ fixed 22 December: steps end on the surface |
 | ring singularity | – | the integrator stops with status "failed"; no passage to r < 0 | ❌ chart limitation |
 | star just above the Buchdahl limit (R = 2.2501 M) | exact central pressure | matches (p_c = 3750 ρ) | ✅ |
 
@@ -79,8 +79,8 @@ as a GPU metric (`oppenheimer_snyder`, from rest at infinity) and as
 | collapse time from rest, R0 = 2.05–1000 M | (π/2)√(R0³/2M), and an independent free-fall integration | radius agrees to 1e-7 |
 
 🚫 **This is dust: no pressure, rotation, shocks, neutrinos or emitted
-gravitational waves.** Real stellar collapse needs numerical relativity with
-hydrodynamics, which genrel does not have.
+gravitational waves.** For collapse with pressure, shocks and radiation use the spherical
+solver `genrel.nr` (added 22 December 2026; tests in `python/tests/test_nr.py`). Rotation is still missing.
 
 ## Gravitational waves
 
@@ -97,7 +97,7 @@ hydrodynamics, which genrel does not have.
 | neutron stars from 15 Hz | – | IMRPhenomXPHM: 374 s, 8 550 cycles; no tides or matter effects. SEOBNRv5PHM refuses at 16 kHz sampling | ⚠️ |
 | surrogate signal, nearly equal masses, recovered with IMRPhenomXAS | 0.06% best mismatch | model error matters above SNR ~ 50: q 0.85 is recovered as 1.00 | ⚠️ |
 | surrogate signal, q = 1/4, precessing, recovered with aligned-spin templates | 6–8% best mismatch | biased already at SNR ~ 5: q 0.25 is recovered as 0.13 | ❌ needs a precessing analysis |
-| SNR-100 glitch and no signal | – | matched filter reports SNR 44 | ❌ there is no glitch veto |
+| SNR-100 glitch and no signal | – | matched filter reports SNR 44; the chi-squared test (`gw.trigger`) rates it below 8 | ✅ fixed 22 December |
 | source masses with Bilby's Planck15 vs genrel's cosmology | – | at most 0.02% shift up to 10 Gpc | ✅ |
 | jim recovery of injected signals (IMRPhenomXAS; sky, polarisation and time fixed) | true values | see below | ✅ |
 
@@ -119,7 +119,7 @@ when they do not.
 | age and distances to z = 10⁹ in 13 universes (closed, open, phantom, Λ < 0, …) | independent quadrature | 1e-8 or better | ✅ |
 | genrel vs CLASS in curved, phantom and crossing models | CLASS | H 1e-8, D_A 1.5e-6 | ✅ |
 | big rip for w = −1.5 | full integral | 22.58 Gyr from now, matches to 1e-6 | ✅ |
-| light crossing the equator of a closed universe (Ω_k = −0.3, z = 1000) | redshift 1001 | stops with status "failed" | ❌ the comoving Cartesian chart ends at the equator |
+| light crossing the equator of a closed universe (Ω_k = −0.3, z = 1000) | redshift 1001 | within 1e-6 with `stereographic = True`; the default chart ends at the equator with status "failed" | ✅ fixed 22 December |
 | fluctuations 50 times too large | – | σ8 = 5.7; genrel now warns that linear theory does not apply | 🚫 |
 | N_eff = 10, almost no baryons, τ = 2, H0 = 1000 | – | CLASS refuses with a reason | ✅ |
 | 6.8% slope of the Sachs–Wolfe plateau | direct projection of the source | same slope to 0.7%; a constant source is flat to 0.01% | ✅ physics, not an error |
@@ -160,8 +160,7 @@ time. There is thermal headroom left.
 
 ## Still open
 
-- No numerical relativity: no real stellar collapse, no merger computed from scratch.
-- No glitch veto in the matched filter.
-- No chart beyond the equator of a closed universe, nor through Kerr's ring.
+- Numerical relativity only in spherical symmetry: no rotating collapse.
+- No chart through Kerr's ring.
 - Not tested: the CUDA race checker, the Bilby pipeline under these extremes, full-sky
   recovery at low SNR, and glitches overlapping a signal in parameter estimation.
