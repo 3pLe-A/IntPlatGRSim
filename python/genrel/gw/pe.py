@@ -54,6 +54,8 @@ noise_seed = {seed}
              's1_z = { type = "uniform", min = -0.99, max = 0.99 }\ns2_z = { type = "uniform", min = -0.99, max = 0.99 }\n')
     fixed_block = ("fixed_parameters = { " + ", ".join(f"{k} = {float(v)!r}" for k, v in fixed.items()) + " }\n"
                    if fixed else "")
+    # Keep the prior on arrival time at the Earth's centre; jim would move the same limits to one detector.
+    sampling = "[sampling]\ndetector_frame_time = false\n\n" if n_live else ""
     sampler = (f'type = "blackjax-ns-aw"\nn_live = {n_live}' if n_live else
                f'type = "flowmc"\nn_chains = {n_chains}\nn_training_loops = {n_training}\n'
                f'n_production_loops = {n_production}\nchain_batch_size = {chain_batch_size}')
@@ -81,7 +83,7 @@ f_max = {f_max}
 [likelihood.heterodyne]
 reference_parameters = {{ type = "{reference}" }}
 
-[sampler]
+{sampling}[sampler]
 {sampler}
 
 [output]
