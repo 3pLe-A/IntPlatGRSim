@@ -260,3 +260,11 @@ sphere has exactly the paper's mass, and bounces at 0.862 (highest density 6.8e1
 0.86 to 0.89; the paper's is above 0.892. The cause is not established. The 1966 code used artificial viscosity that
 spread shocks over three or four zones, which affects how much heat supports the star, but this was not tested.
 The heaviest static star for this gas is 0.778 solar masses in genrel; the paper quotes about 0.8.
+
+### 03:28: moving GW250114 to better models by reweighting does not work
+
+The full run (2000 samples, arrival time, phase and precession angle integrated out) left 13 usable samples for IMRPhenomXPNR,
+32 for IMRPhenomTPHM and 7 for NRSur7dq4. The trial with 200 samples had left 10, 12 and 11, so the usable number does not grow
+with the number of samples: a few points carry nearly all the weight. **The 5% quoted above was misleading, and none of
+these numbers are used.** The event is so loud that small model errors exceed the noise. It needs a direct run with the
+better model. jim offers none of the three on the graphics card, so that means Bilby on the processor.
