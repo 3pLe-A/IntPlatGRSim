@@ -101,7 +101,7 @@ for w, h in ((1920, 1080), (15360, 8640)):
     try: d = c.raytrace(S, c.camera_at(S, 50, 80, 0, 40, w, h)); ok.append(f'{w}x{h} ok')
     except RuntimeError as e: ok.append(f'{w}x{h} refused: ' + str(e)[:70])
 print(ok, float((x @ x)[0, 0]))"""
-        r = subprocess.run([os.path.expanduser("~/genrel-deps/gw/bin/python"), "-c", code], capture_output=True, text=True, env=dict(os.environ, XLA_PYTHON_CLIENT_PREALLOCATE=pre), timeout=200)
+        r = subprocess.run([os.path.expanduser(os.environ.get("GENREL_DEPS", "~/genrel-deps") + "/gw/bin/python"), "-c", code], capture_output=True, text=True, env=dict(os.environ, XLA_PYTHON_CLIENT_PREALLOCATE=pre), timeout=200)
         rec(f"JAX and genrel in one process, preallocation {pre}", r.returncode, 0, 0, (r.stdout.strip() or r.stderr[-200:]).replace("\n", " "))
 
 

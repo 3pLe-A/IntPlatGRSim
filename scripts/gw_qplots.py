@@ -1,6 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Q-transform spectrograms of the GWOSC strain around each event.
 import os, sys
-sys.path.insert(0, os.path.expanduser("~/genrel/python"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
 from genrel.gw import data
 out = sys.argv[1]
 os.makedirs(out, exist_ok=True)

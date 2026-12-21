@@ -3,8 +3,9 @@
 2026-12-15, workstation with an RTX 4080 SUPER and a Ryzen 9 7900X. Every check
 compares with something independent: an exact result, a conservation law, a
 second code, or a convergence series. No tolerance was loosened to make a test
-pass. Scripts are in `scripts/stress/`; raw results are in
-`~/genrel-data/stress/` on the workstation.
+pass. Scripts are in `scripts/stress/`; they write their raw
+results to `$GENREL_STRESS_DIR` (default `~/genrel-data/stress`), which is not part
+of this repository.
 
 **Verdicts:** ✅ works · ⚠️ works with a caveat · ❌ does not work · 🚫 cannot
 work with these models or methods.

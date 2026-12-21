@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Quick smoke test of the symbolic layer (run with the genrel conda python).
 import sys, time
 sys.path.insert(0, "python")

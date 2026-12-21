@@ -3,12 +3,12 @@
 import math, os, sys, time
 import numpy as np
 from genrel import _core as c
-from common import rec
+from common import OUT, rec
 
 S = c.MetricSpec("kerr", 1.0, 0.9999)
 cam = c.camera_at(S, 1e3, 90, 0, 2 * math.degrees(math.atan(8e-3)), 7680, 4320)
 o = c.SceneSpec(); o.fp32 = True; o.disk = False; o.sky = 0
-log = os.path.expanduser("~/genrel-data/stress/thermal.log"); t0 = time.time(); R = []; ref = None; busy = 0.0
+log = os.path.join(OUT, "thermal.log"); t0 = time.time(); R = []; ref = None; busy = 0.0
 while time.time() - t0 < 60 * float(sys.argv[1]):
     d = c.raytrace(S, cam, o); busy += d["seconds"]; n = int((d["cls"] == 0).sum())
     assert ref in (None, n), "image changed under load"

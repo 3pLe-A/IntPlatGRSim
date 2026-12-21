@@ -12,7 +12,7 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, os.path.expanduser("~/genrel/python"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
 from genrel.gw import animate, data as gwdata, detectors as det, waveforms as wf  # noqa: E402
 
 MSUN_S = 4.925490947641267e-06

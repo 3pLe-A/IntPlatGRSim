@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Run all scenarios on the GPU and render one MP4 per scenario into outputs/.
 set -e
 cd "$(dirname "$0")/.."

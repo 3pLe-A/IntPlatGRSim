@@ -15,7 +15,7 @@ import time
 
 import numpy as np
 
-sys.path.insert(0, os.path.expanduser("~/genrel/python"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
 from genrel.gw import pe  # noqa: E402
 
 N, outdir = int(sys.argv[1]), sys.argv[2]

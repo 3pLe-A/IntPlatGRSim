@@ -2,4 +2,9 @@ build*/
 outputs/
 *.h5
 *.mp4
+*.so
+__pycache__/
+.pytest_cache/
+build-*.log
+.claude/
 .DS_Store

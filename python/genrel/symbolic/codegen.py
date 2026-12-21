@@ -178,14 +178,25 @@ def generate(metric, shape: str, name: str, values: dict, title: str = "", mass:
     return path
 
 
+def _engine_settings() -> list:
+    """CMake options that rebuild with the engine's own generator, compiler, Kokkos and HDF5.
+
+    They are read from the cache of the engine's build folder (GENREL_BUILD, default <repo>/build);
+    without one, CMake searches by itself."""
+    cache = Path(os.environ.get("GENREL_BUILD", REPO / "build")) / "CMakeCache.txt"
+    if not cache.exists():
+        return []
+    known = dict(re.findall(r"^([A-Za-z]\w*):\w+=(.+)$", cache.read_text(), re.M))
+    out = ["-G", known["CMAKE_GENERATOR"]] if "CMAKE_GENERATOR" in known else []
+    keys = ("CMAKE_MAKE_PROGRAM", "CMAKE_CXX_COMPILER", "CMAKE_PREFIX_PATH", "Kokkos_ROOT", "Kokkos_DIR", "HDF5_ROOT")
+    return out + [f"-D{k}={known[k]}" for k in keys if known.get(k)]
+
+
 def build(header: str, build_dir: str | None = None) -> str:
     """Configures and builds genrel_user against `header`; returns the executable path."""
     name = Path(header).stem
     bdir = Path(build_dir or REPO / "build-user" / name)
-    deps = Path(os.environ.get("GENREL_DEPS", Path.home() / "genrel-deps"))
-    cmd = ["cmake", "-S", str(REPO), "-B", str(bdir), "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={deps}/conda/bin/ninja",
-           f"-DCMAKE_CXX_COMPILER={deps}/kokkos/bin/nvcc_wrapper", f"-DKokkos_ROOT={deps}/kokkos",
-           f"-DHDF5_ROOT={os.environ.get('HDF5_ROOT', Path.home() / 'hdf5-install')}",
+    cmd = ["cmake", "-S", str(REPO), "-B", str(bdir), *_engine_settings(),
            f"-DGENREL_USER_METRIC={Path(header).resolve()}", "-DBUILD_TESTING=OFF", "-DGENREL_PYTHON=OFF"]
     subprocess.run(cmd, check=True, capture_output=True)
     subprocess.run(["cmake", "--build", str(bdir), "--target", "genrel_user"], check=True, capture_output=True)

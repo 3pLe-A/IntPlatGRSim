@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-sys.path.insert(0, os.path.expanduser("~/genrel/python"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
 from genrel.gw import data, pe  # noqa: E402
 
 ev, appx, jim_npz = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -43,8 +43,8 @@ for j in idx:
     for ph in (c["phase"], c["phase"] + np.pi / 2, c["phase"] + np.pi, c["phase"] + 3 * np.pi / 2):  # phase conventions differ
         cands.append(dict(c, phase=ph % (2 * np.pi)))
 nlive = int(os.environ.get("BILBY_NLIVE", "1000"))
-out = os.path.expanduser(f"~/genrel-data/runs/{ev}_bilby_{appx}")
-res, wall = pe.run_bilby(gps, strain, psds, out, approximant=appx, fiducial=fid, nlive=nlive, npool=22, mc=mc,
+out = os.path.join(os.path.expanduser(os.environ.get("GENREL_DATA", "~/genrel-data")), "runs", f"{ev}_bilby_{appx}")
+res, wall = pe.run_bilby(gps, strain, psds, out, approximant=appx, fiducial=fid, nlive=nlive, npool=int(os.environ.get("BILBY_NPOOL", os.cpu_count() or 1)), mc=mc,
                          dl_max=dlmax, label=f"{ev}_{appx}", fiducial_candidates=cands)
 post = res.posterior
 summ = {"event": ev, "approximant": appx, "wall_s": wall, "n": len(post), "log_evidence": float(res.log_evidence)}

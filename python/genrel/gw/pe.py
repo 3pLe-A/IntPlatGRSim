@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import numpy as np
 
-GW_PY = os.environ.get("GENREL_GW_PYTHON", str(Path.home() / "genrel-deps/gw/bin"))
+GW_PY = os.environ.get("GENREL_GW_PYTHON", os.path.dirname(sys.executable))  # folder holding jim-run
 
 
 # ---------------------------------------------------------------- jim (GPU)
@@ -100,7 +101,7 @@ def run_jim(cfg_text, outdir):
     cfg.write_text(cfg_text)
     t0 = time.time()
     env = dict(os.environ, XLA_PYTHON_CLIENT_PREALLOCATE="false",
-               JAX_COMPILATION_CACHE_DIR=os.path.expanduser("~/genrel-data/jax_cache"),
+               JAX_COMPILATION_CACHE_DIR=os.path.join(os.path.expanduser(os.environ.get("GENREL_DATA", "~/genrel-data")), "jax_cache"),
                JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS="1")  # compile once, reuse for every run
     with open(outdir.parent / (outdir.name + ".log"), "w") as log:  # jim clears outdir on overwrite
         subprocess.run([f"{GW_PY}/jim-run", str(cfg)], check=True, stdout=log, stderr=subprocess.STDOUT, env=env)

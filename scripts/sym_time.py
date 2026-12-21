@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Time each symbolic case separately.
 import sys, time; sys.path.insert(0, "python")
 import sage.all as sg

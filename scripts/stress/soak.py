@@ -3,7 +3,7 @@
 import os, sys, time
 import numpy as np
 from genrel import _core as c
-from common import rec
+from common import OUT, rec
 
 S = c.MetricSpec("kerr", 1.0, 0.94); rng = np.random.default_rng(0); Y = []
 while len(Y) < 200000:
@@ -11,7 +11,7 @@ while len(Y) < 200000:
     except ValueError: pass
 o = c.IntegratorConfig(); o.t_max = 3000; o.max_samples = 2; o.dt_sample = 3000
 cam = c.camera_at(S, 50, 80, 0, 40, 7680, 4320); sc = c.SceneSpec(); sc.fp32 = False
-log = os.path.expanduser("~/genrel-data/stress/thermal.log"); end = time.time() + 60 * float(sys.argv[1]); R = []; t0 = time.time(); last = None
+log = os.path.join(OUT, "thermal.log"); end = time.time() + 60 * float(sys.argv[1]); R = []; t0 = time.time(); last = None
 while time.time() < end:
     tr, sec = c.integrate(S, Y, o, [], [], "gpu"); st = sum(t.steps for t in tr) / sec
     f = np.array([tr[i].states[-1] for i in range(0, 200000, 1000)]); 

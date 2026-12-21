@@ -3,7 +3,7 @@
 import json, os, sys
 import numpy as np
 from genrel.gw import pe, waveforms as w, detectors as det
-from common import rec
+from common import OUT, rec
 
 T0 = 1264316116.4; IF = ("H1", "L1", "V1")
 
@@ -18,7 +18,7 @@ base = dict(M_c=28.0, q=0.8, s1_z=0.3, s2_z=-0.2, d_L=400.0, t_c=0.0, phase_c=1.
 CASES = {"threshold SNR 8": (dict(), 8), "SNR 30": (dict(), 30), "SNR 300": (dict(), 300), "edge of the prior: q = 0.13, spins +-0.98": (dict(q=0.13, s1_z=0.98, s2_z=-0.98), 30)}
 for i, (nm, (k, target)) in enumerate(CASES.items()):
     if len(sys.argv) > 1 and str(i) not in sys.argv[1:]: continue
-    p = {**base, **k}; p["d_L"] *= snr(p) / target; d = os.path.expanduser(f"~/genrel-data/stress/recovery{i}")
+    p = {**base, **k}; p["d_L"] *= snr(p) / target; d = os.path.join(OUT, f"recovery{i}")
     fixed = {q: p[q] for q in ("t_c", "psi", "ra", "dec")}
     try: s, wall = pe.run_jim(pe.jim_toml(d, gps=T0, approximant="IMRPhenomXAS", detectors=IF, injection=p, seed=77 + i, n_chains=1000, n_training=12, n_production=6, dl_min=max(1.0, p["d_L"] / 5), dl_max=p["d_L"] * 4, duration=8.0, fixed=fixed, reference="injection"), d)
     except Exception as e: rec(nm, 1, 0, 0, "failed: " + str(e)[:200]); continue

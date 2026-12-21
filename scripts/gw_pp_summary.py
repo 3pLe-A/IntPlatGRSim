@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Summarise a (possibly partial) P-P run: KS p-values, combined p, P-P plot.
 import json, sys
 import numpy as np

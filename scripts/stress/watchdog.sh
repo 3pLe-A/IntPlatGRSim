@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Linux, one NVIDIA GPU and an AMD CPU (k10temp sensor).
 # Temperature guard for stress jobs: logs every 5 s and pauses (SIGSTOP) every process group listed
 # in $D/pgids when the GPU is >= 83 C for 30 s or the CPU >= 90 C for 30 s; resumes 10 C lower.
 D=${GENREL_STRESS_DIR:-$HOME/genrel-data/stress}; mkdir -p "$D"; touch "$D/pgids"

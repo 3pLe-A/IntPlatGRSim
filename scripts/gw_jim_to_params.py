@@ -1,6 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Posterior median of a jim run (aligned spins) -> reconstruction parameters.
-import json, sys, numpy as np
-sys.path.insert(0, "/path/to/genrel/python")
+import json, os, sys, numpy as np
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
 from genrel.gw import data
 ev, npz, out = sys.argv[1], sys.argv[2], sys.argv[3]
 s = np.load(npz)
