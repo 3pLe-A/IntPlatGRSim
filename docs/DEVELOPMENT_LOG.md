@@ -1,0 +1,180 @@
+# Development log
+
+How genrel was built: what its owner asked for, what was suggested, what was
+tested, what broke and how it was fixed. The owner (3plea) wrote the requests;
+Claude, an AI assistant, wrote the code, ran the tests and wrote this log.
+
+- Times are UTC+5. Requests are quoted as written. Left out: messages that only
+  concern the connection to the workstation, plain "continue" messages (listed
+  together), and addresses, logins and folder names of private machines.
+- "Commit" times are when the work was recorded, often some time after it was done.
+- Results that later turned out to be wrong are kept, with the correction.
+- The full test results are in [STRESS_REPORT.md](../STRESS_REPORT.md) and
+  [DETAILS.md](DETAILS.md).
+
+## 12 December 2026: survey, design, milestone 1
+
+**17:20, request**
+> I want to create a calculating simulator that generates solutions to Einstein
+> field equations. That's what you need to do:
+> 1. Web search for various open-source similar projects
+> 2. Find out what their calculation methods and techniques are
+> 3. If they use datasets - which ones are in current use, and what are their differences
+> 4. Find pros and cons of the methods
+> 5. Same as 4 but for the projects themselves and how they try to overcome it
+> 6. I understand that there are different subfields in Relativity itself - from
+> simply toy models with different assumptions to gravitational wave physics, to
+> Lagrangian particle dynamics, etc. - find and sort them too.
+
+**17:30, answer.** No existing project covers symbolic solving, numerical
+simulation, visualisation and observable effects together. Mature codes exist for
+each layer.
+
+**18:40, request**
+> Make an entirely new generalized integrated software package that combines each
+> of the open source projects - from each field the best of them in terms of
+> adaptability and performance. [...] For starters explain how will you make this
+> software, which packages you will combine and how the resulting software will look
+> like - whether it will be ready binary package, or it needed to be built.
+
+**18:42, suggestion.** Reuse existing solvers, connect them through one data model,
+and write only what no open code provides. The owner then chose: a workstation with
+an RTX 4080 SUPER, a C++ core, bound orbits and escapes, movies rendered offline.
+
+**19:28, commit `f72233f`.** Geodesics in Kerr-Schild coordinates, scenarios, output, renderer.
+
+**13 December 03:08, commit `d5fd7bd`: milestone 1.** Test particles on the GPU; 8
+validation tests, including the innermost stable orbit and perihelion advance.
+*Fixed on the way:* orbits very close to the separatrix needed a continuation solver.
+
+## 13 December: cosmology, symbolic solver, ray tracing
+
+**05:41, request**
+> Continue. Also do you have the working direction for cosmological relativity? If
+> not - add it too
+
+**07:20, commit `f31e003`: milestone 2.** Assumptions in, Einstein equations derived
+and solved symbolically (SageManifolds), solution exported to the GPU. Expanding
+universes added. 13 C++ and 21 Python tests.
+
+**09:00, commit `c0d10e7`: milestone 3.** Ray tracing in any metric: shadows, lensing,
+disks; frame dragging, gyroscopes, tidal fields. 23 C++ and 22 Python tests.
+
+## 13 to 15 December: gravitational waves, milestone 4
+
+**13 December 18:19, commit `b321197`.** From a source to detector strain and back,
+with two independent samplers (jim on the GPU, Bilby on the CPU).
+
+What went wrong, in order:
+
+| time | problem | what was done |
+|---|---|---|
+| 14 Dec 11:14 | on a very weak test signal the GPU sampler locked onto noise | test signals limited to 100-800 Mpc; stated as a limit |
+| 14 Dec 13:00 | full-sky calibration unreliable: one run settled on a wrong sky position, one crashed | calibration done with sky position, polarisation and time fixed; stated as a limit. **Full-sky calibration is still open** |
+| 14 Dec 17:07 | Bilby's GW250114 result was wrong (chirp mass 39.6 solar masses) because its reference waveform had drifted from the signal | result discarded; reference now chosen with the exact likelihood (`219fbca`) |
+| 14 Dec 21:16 | mass ratio looked biased in the calibration (p = 0.005 after 23 signals) | checked that the test signals follow the prior; the effect faded to p = 0.10 after 36 and 0.15 after 50 signals: chance |
+| 14 Dec | jim with the fully precessing model needs about 148 GB of GPU memory | an older precessing model used instead |
+
+**15 December 01:40, commit `910a870`: milestone 4.** For GW150914 and GW250114 all
+medians lie inside the 90% intervals published by LIGO-Virgo-KAGRA. Later, the older
+precessing model gave 515 Mpc for GW250114, outside the published 332-488 Mpc.
+
+## 15 December: structure in the universe, milestone 5
+
+**12:35, commits `93d8dbc` to `257fc21`.** CLASS coupled to the core; agrees with CAMB
+to 0.11% (CMB) and 0.094% (matter). GPU structure formation, a gevolution run with
+frame dragging. 29 C++ and 33 Python tests.
+*Fixed:* naming a symbolic solution depended on a 30-second limit and once gave a
+wrong name on a busy machine; replaced by an exact method (`b6bdad6`).
+*Left open:* gevolution's frame-dragging power is half the published value.
+
+## 15 December: stress tests
+
+**13:10, request**
+> Now I want you to think really hard and make the most extreme assumptions in
+> testing models and debug of the code and its components - find any inconsistencies
+> in either the language or models. Be as violent in this context as you can and bring
+> the realistic outputs - whether it can or cannot work.
+> Test the most extreme cases of cosmological, star-to-black hole, gravitational wave
+> generation and source assumption, and find whether they stay consistent on
+> short-/long-term scales.
+> Push the hardware to the limit, but workable limit, so as not to overheat the
+> workstation.
+
+and "And continue with your usual tests".
+
+**13:11, rule adopted.** Every check compares with something independent, and no
+tolerance is loosened to make a test pass.
+
+**16:06, commits `93d3c1c` to `0516353`.** 16 defects found and fixed, six of which gave
+wrong physics silently. Dust collapse to a black hole added (exact solution). 30 C++
+and 75 Python tests. Every finding: [STRESS_REPORT.md](../STRESS_REPORT.md).
+
+## 18 December: fiction as test cases
+
+**16:19, request**
+> Being straight and honest with you: I want you to research through various sci-fi
+> books, comics, or games, or whatever and find the ignorantly fantastic extreme cases
+> of massive collapsing stars - blackholes, wormholes, whiteholes, etc., [...] and let
+> the software test them too as use cases. [...] Be as irrational in this field as you
+> physically can
+
+**16:55, answer.** 87 cases with separate scripts, none crashed. Of 38 cases from
+fiction 6 passed and 30 broke a definite physical law. Two bugs were found in EinsteinPy
+0.5.0 (not used by genrel).
+
+## 22 December: public release and numerical relativity
+
+**01:05, request**
+> Prepare the repo to be released in public
+
+**01:11, commits `1d9807d`, `a2aec3f`.** Private paths removed, README, install guide and
+licences written, versions pinned, builds repeated from a clean copy.
+
+**01:35, request**
+> Well, it wasn't what I was expecting regarding Limits 1. I thought it actually solves
+> numeric GR and produces solutions that can be animated: 2. Stellar collapse shall also
+> include other nonlinear parameters, including pressure, rotation, radiation, shocks,
+> etc. 3. Symbolic solver, while producing equations only, shall be input into numerical
+> solver with given user parameters and then solved; 4. Can the parameter estimation be
+> less biased then? Try to find on the web what solutions were proposed regarding this
+> inconsistency. Also, all other inconsistencies and errors, wherever they were found
+> through tests - point them out here and try to also find any propositions to mitigate
+> these problems
+
+**01:38, suggestion.** In this order: (1) a spherical solver whose equations come from the
+symbolic part, with pressure, shocks and radiation; (2) parameter-estimation fixes and
+smaller items; (3) AthenaK for mergers and rotating collapse.
+
+**01:55, request**
+> [...] For the order of fixes - go with what you suggested, after which focus on each
+> problem you found and not yet fixed. NOTE: keep the timestamp history of my prompts,
+> suggestions, your tests, fixes, etc. for the future users of the repo to know the
+> development process.
+
+### 02:14, commit `6f61f57`: spherical numerical relativity
+
+The Einstein equations are derived symbolically and written out as the solver's C++
+source terms. Tests and results:
+
+| test | compared with | result |
+|---|---|---|
+| dust collapse | exact Oppenheimer-Snyder solution | density error 1.5e-3 with 200 cells, 5.8e-6 with 3200: second order |
+| static star | Tolman-Oppenheimer-Volkoff solution | central density drifts 2.8e-3 with 200 cells, 6.7e-4 with 800 |
+| oscillating star | published frequency, 1446 Hz | within 25 Hz |
+| Einstein equations the solver does not use | zero | residuals fall about 4 to 6 times per doubling of cells |
+| shock tube | exact solution | converges at first order, as expected with jumps |
+| light diffusing out of a dense ball | exact diffusion solution | within 0.3% |
+| collapsing iron core (1.42 solar masses) | none, demonstration | bounces at 48 ms and 5e14 g/cm³, shock runs outwards |
+
+Problems found while testing:
+
+| problem | cause and fix |
+|---|---|
+| dust collapse stopped early and lost up to 15% of its mass near the horizon | the "empty cell" rule used rest density, which is tiny for matter near light speed; it now uses energy |
+| light diffused too fast | matter-light exchange was applied once per step; it is now solved in every sub-step |
+| luminosity read at the wrong radius | cell centre used instead of the outer face |
+| a shock-tube test failed | the reference formula in the test was wrong, not the solver |
+| luminosity of a glowing sphere 7% below the exact value | limit of the radiation method (M1) at sharp edges, does not shrink with resolution; the test allows 8% |
+| rest-mass count of dust drifts 3-24% close to horizon formation | not fixed; shrinks with resolution; total mass is unaffected |
+| this commit did not build from a fresh clone | the generated file `spherical_terms.hpp` was missing; added in the next commit |
