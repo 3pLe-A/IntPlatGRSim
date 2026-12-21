@@ -299,3 +299,19 @@ Checked with `scripts/nr_merger_check.py`:
 About 5.8e-4 of the mass is radiated, the same at both radii to 1%. This includes the spurious burst that these initial data contain
 (before t of about 50 at r = 30). The waves reflect weakly at the grid's refinement boundaries (faint zigzags in the movie). One resolution only:
 no convergence test yet.
+
+### 04:55: core collapse with simplified neutrinos
+
+Same star as at 04:04. Both runs bounce after 47.6 ms (centre passing 1e14 g/cm3).
+
+| time after the bounce | shock, no neutrinos | shock, with neutrinos |
+|---|---|---|
+| 1 ms | 37 km | 34 km |
+| 5 ms | 177 km | 104 km |
+| 15 ms | 409 km | 150 km |
+| 45 ms | 1399 km | 208 km |
+| 60 ms | left the star | 208 km, stalled |
+
+Neutrinos carry away 1.2e52 erg by the end of the run, equal to the drop in the star's mass (0.0067 solar masses). The rest mass is conserved to 6e-11.
+A stalled shock is the known outcome of spherical models. The peak brightness, 3e54 erg/s, is an output of the rough neutrino
+model (one energy group, no chemistry) and should not be taken as a prediction. One resolution only (1200 cells).
