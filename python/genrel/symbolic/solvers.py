@@ -199,10 +199,20 @@ def _solve_flrw(P: Problem) -> Solution:
         rho0, w = 0, None
     # Closed forms by ansatz.
     candidates = []
+    clock = t
     if A.matter in ("perfect_fluid", "dust") and Lam == 0 and k == 0 and w is not None and w != -1:
         n = 2 / (3 * (1 + w))
         Acoef = sg.var("A_c")
-        candidates.append(("power law a = A t^n, n = 2/(3(1+w))", Acoef * t**n, Acoef))
+        if sg.SR(w).is_numeric() and w < -1:  # phantom matter: n < 0, so the expanding branch runs into a big rip
+            t_rip = sg.var("t_rip")
+            left = sg.var("s_left", domain="positive")
+            sg.assume(t_rip > t, rho0 > 0, left > 0)
+            clock = t_rip - left  # the amplitude is constant in time, and Maxima solves for it only in terms of the time left
+            params["t_rip"] = t_rip
+            notes.append("expanding branch, a big rip at t = t_rip; its time reverse a = A t^n contracts")
+            candidates.append(("power law a = A (t_rip - t)^n, n = 2/(3(1+w))", Acoef * (t_rip - t)**n, Acoef))
+        else:
+            candidates.append(("power law a = A t^n, n = 2/(3(1+w))", Acoef * t**n, Acoef))
     if A.matter in ("perfect_fluid", "dust") and Lam == 0 and k == 0 and w == -1:
         candidates.append(("exponential a = exp(sqrt(8 pi rho0/3) t)", sg.exp(sg.sqrt(8 * sg.pi * rho0 / 3) * t), None))
     if A.matter == "vacuum" and not A.cosmological_constant and k == 1:
@@ -222,7 +232,7 @@ def _solve_flrw(P: Problem) -> Solution:
         trial[a] = aexpr
         if free is not None:
             # Fix the amplitude from the Friedmann constraint E_tt = 0.
-            Ett = _subst_functions(P.E[0][0], trial).simplify_full()
+            Ett = _subst_functions(P.E[0][0], trial).subs({t: clock}).simplify_full()
             sols = sg.solve(Ett == 0, free)
             sols = [s for s in sols if not s.rhs().is_zero()]
             if not sols:

@@ -51,7 +51,7 @@ def extreme_matter():
     for nm, w in {"stiff fluid w = 1": 1, "phantom w = -4/3": sg.QQ(-4) / 3, "cosmic strings w = -1/3": sg.QQ(-1) / 3, "vacuum energy w = -1": -1, "super-stiff w = 5": 5}.items():
         try:
             s = solve(build(Assumptions("flrw", "perfect_fluid", w=w))); a = [v for k, v in s.substitutions.items() if str(k).startswith("a")]
-            rec(nm, 0 if s.certified else 1, 0, 0, f"{s.method}: a = {a}" + ("; expanding branch is A (t_rip - t)^n" if w < -1 else ""))
+            rec(nm, 0 if s.certified else 1, 0, 0, f"{s.method}: a = {a}")
         except Exception as e: rec(nm, 1, 0, 0, f"crashed: {type(e).__name__} {str(e)[:100]}")
 
 

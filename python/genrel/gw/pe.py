@@ -21,8 +21,11 @@ GW_PY = os.environ.get("GENREL_GW_PYTHON", os.path.dirname(sys.executable))  # f
 def jim_toml(outdir, *, gps=None, approximant="IMRPhenomXAS", detectors=("H1", "L1"), mc=(20.0, 40.0),
              dl_max=2000.0, dl_min=10.0, duration=4.0, psd_duration=128.0, f_min=20.0, f_max=896.0, injection=None, seed=0,
              n_chains=1000, n_training=20, n_production=10, precessing=False, sampling_frequency=2048.0,
-             chain_batch_size=0, reference="optimizer", fixed=None):
-    """TOML config for `jim-run` (GWOSC data or an injection)."""
+             chain_batch_size=0, reference="optimizer", fixed=None, n_live=None):
+    """TOML config for `jim-run` (GWOSC data or an injection).
+
+    n_live : use the nested sampler (acceptance walk) with this many live points instead of flowMC.  It finds
+             separate sky positions, which flowMC's chains can miss."""
     det = "[" + ", ".join(f'"{d}"' for d in detectors) + "]"
     if injection is None:
         data = f'''[data]
@@ -51,6 +54,9 @@ noise_seed = {seed}
              's1_z = { type = "uniform", min = -0.99, max = 0.99 }\ns2_z = { type = "uniform", min = -0.99, max = 0.99 }\n')
     fixed_block = ("fixed_parameters = { " + ", ".join(f"{k} = {float(v)!r}" for k, v in fixed.items()) + " }\n"
                    if fixed else "")
+    sampler = (f'type = "blackjax-ns-aw"\nn_live = {n_live}' if n_live else
+               f'type = "flowmc"\nn_chains = {n_chains}\nn_training_loops = {n_training}\n'
+               f'n_production_loops = {n_production}\nchain_batch_size = {chain_batch_size}')
     text = f'''seed = {seed}
 {data}
 [waveform]
@@ -76,11 +82,7 @@ f_max = {f_max}
 reference_parameters = {{ type = "{reference}" }}
 
 [sampler]
-type = "flowmc"
-n_chains = {n_chains}
-n_training_loops = {n_training}
-n_production_loops = {n_production}
-chain_batch_size = {chain_batch_size}
+{sampler}
 
 [output]
 dir = "{outdir}"

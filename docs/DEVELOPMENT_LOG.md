@@ -215,3 +215,15 @@ Commits `cfc7752`, `d155f5e` and the one that contains this entry.
 Kerr a = 0.9, default tolerance 1e-10, position error against a run at 1e-13: after 1e5 M 9e-4 M before and
 3e-5 M after; after 1e6 M 0.11 M before and 2e-3 M after. Through a star (R = 4 M) for 1e5 M: 0.014 M without
 restoring H and L_z, 2e-8 M with it. README and STRESS_REPORT updated to match.
+
+### 02:52 to 03:02: reweighting repaired, phantom matter, full-sky calibration prepared
+
+- **Reweighting GW250114**: integrating out the precession angle as well raised the usable share from under 1% to
+  about 5% (10 to 12 of 200 samples). A run with 2000 samples was started. New tests: exact Gaussian
+  case, and invariance of the likelihood under each model convention.
+- **Phantom matter** (w < -1): the solver now returns the expanding branch with its big rip,
+  certified by substitution. Maxima could not fix the amplitude until it was written in the time left before the rip.
+- **AthenaK output**: only the upper half sphere is integrated under mirror symmetry; `nr_merger_movie.mode` adds the
+  rest. Check: the ratio of the (2,2) and (2,0) modes must be -1.2247 for a head-on collision; found -1.231 at r = 20.
+- **Full-sky calibration**: `gw_pp.py --full-sky` uses jim's nested sampler, because flowMC lost sky positions. Not run yet:
+  it waits for the graphics card.

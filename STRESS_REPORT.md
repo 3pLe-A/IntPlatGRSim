@@ -133,7 +133,7 @@ Reissner–Nordström in null coordinates; de Sitter in flat slicing; anti-de
 Sitter; flat space in Milne and Rindler form. Kerr is confirmed as vacuum and
 Kerr–Newman as electrovac-like (R = 0, Ricci ≠ 0) in about 30 s each. Stiff, phantom,
 string and vacuum-energy fluids give certified solutions. For phantom matter it
-returns the contracting branch; the expanding one is its time reverse.
+returns the expanding branch, which ends in a big rip (the contracting one before 22 December).
 
 ## Code and hardware
 

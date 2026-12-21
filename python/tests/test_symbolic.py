@@ -165,3 +165,13 @@ def test_impossible_assumptions_have_no_solution():
 def test_time_dependent_symmetry_points_to_evolve():
     with pytest.raises(ValueError, match="evolve"):
         build(Assumptions("dynamic_spherical", "perfect_fluid"))
+
+
+def test_phantom_matter_expands_to_a_big_rip():
+    for w in (sg.QQ(-4) / 3, sg.QQ(-3) / 2):
+        s = solve(build(Assumptions("flrw", "perfect_fluid", w=w)))
+        assert s.certified and s.method.startswith("closed form")
+        a = list(s.substitutions.values())[-1]
+        t, t_rip = sg.var("t t_rip")
+        n = 2 / (3 * (1 + w))
+        assert (sg.log(a).diff(t) * (t_rip - t) + n).simplify_full().is_zero()      # a ~ (t_rip - t)^n with n < 0: expands

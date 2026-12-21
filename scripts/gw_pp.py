@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """P-P test: injections drawn from the prior, recovered with jim on the GPU.
 
-    python gw_pp.py N OUTDIR [start_index]
+    python gw_pp.py N OUTDIR [start_index] [--full-sky]
+
+--full-sky also infers sky position, polarisation and arrival time, with a nested sampler.
 
 Each injection is simulated by jim in Gaussian noise with the design PSDs of H1/L1/V1;
 for every parameter we record the posterior quantile of the true value.  If the
@@ -18,12 +20,17 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
 from genrel.gw import pe  # noqa: E402
 
+FULL = "--full-sky" in sys.argv
+if FULL:
+    sys.argv.remove("--full-sky")
 N, outdir = int(sys.argv[1]), sys.argv[2]
 start = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 os.makedirs(outdir, exist_ok=True)
 rng = np.random.default_rng(12345)
 PARS = ["M_c", "q", "s1_z", "s2_z", "d_L", "phase_c", "iota"]
 FIXED = ["t_c", "psi", "ra", "dec"]  # held at the injected values (restricted P-P; avoids sky multimodality)
+if FULL:
+    PARS, FIXED = PARS + FIXED, []
 T0 = 1264316116.4  # an O4-era GPS time
 DL = (100.0, 800.0)  # loud signals (network SNR >~ 10): the same range is used as the PE prior
 
@@ -46,7 +53,7 @@ for i in range(start, N):
     run_dir = f"{outdir}/inj{i:03d}"
     cfg = pe.jim_toml(run_dir, gps=T0, approximant="IMRPhenomXAS", detectors=("H1", "L1", "V1"), injection=inj_cfg,
                       seed=1000 + i, n_chains=1000, n_training=12, n_production=6, dl_min=DL[0], dl_max=DL[1],
-                      duration=8.0, fixed={k: truth[k] for k in FIXED},
+                      duration=8.0, fixed={k: truth[k] for k in FIXED}, n_live=2000 if FULL else None,
                       reference="injection")  # heterodyne about the injected point (standard for P-P)
     t0 = time.time()
     try:
@@ -85,7 +92,7 @@ lo, hi = stats.binom.interval(0.9, n, xs)
 ax.fill_between(xs, lo / n, hi / n, color="0.85", label="90% band")
 ax.plot([0, 1], [0, 1], "k--", lw=0.8)
 combined = float(stats.combine_pvalues(list(pvals.values()))[1])
-ax.set_title(f"P-P test, {n} injections (jim, IMRPhenomXAS; sky, psi, t_c fixed), combined p = {combined:.3f}", fontsize=9)
+ax.set_title(f"P-P test, {n} injections (jim, IMRPhenomXAS; {'all parameters free' if FULL else 'sky, psi, t_c fixed'}), combined p = {combined:.3f}", fontsize=9)
 ax.set_xlabel("credible level")
 ax.set_ylabel("fraction of injections within it")
 ax.legend(fontsize=7)
