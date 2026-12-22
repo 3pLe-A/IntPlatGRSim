@@ -291,13 +291,15 @@ The injections are drawn from exactly the sampling prior (uniform 𝓜 in
 [100, 800] Mpc, isotropic inclination and uniform phase). Sky position,
 polarisation and arrival time are held at their true values, so this is a
 **restricted** P–P test: it avoids flowMC's sky-mode collapse, which made the
-first full-sky attempt unreliable.
+first full-sky attempt unreliable. For the full-sky test see below.
 - **Result after 50 injections:** combined p = 0.79. Per-parameter KS
   p-values: 𝓜 0.90, q 0.15, χ₁ 0.67, χ₂ 0.96, d_L 0.11, φ 0.85, ι 0.99
   (`outputs/gw/pp_test.png`).
 - A low q p-value (0.005) at 23 injections prompted a check: the injected q
   and 𝓜 match the sampling prior (KS p = 0.52, 0.18). It rose to 0.10 at 36
   and 0.15 at 50 injections, consistent with a statistical fluctuation.
+- **Full sky** (nested sampler, `gw_pp.py 50 OUT --full-sky`: sky position, polarisation and arrival time are free too), 50 injections:
+  combined p = 0.10, the lowest single value is 0.05 (declination). No significant bias.
 
 ### Source reconstruction movies
 From a posterior sample, the two-body motion comes from SEOBNRv5PHM's EOB

@@ -156,9 +156,9 @@ def sky_area_90(ra, dec, nmax=5000):
 # ---------------------------------------------------------------- Bilby (CPU)
 def run_bilby(event_gps, strain, psds, outdir, approximant="IMRPhenomXPHM", fiducial=None, nlive=1000, npool=20,
               mc=(20.0, 40.0), dl_max=2000.0, duration=4.0, f_min=20.0, f_max=896.0, label="bilby",
-              fiducial_candidates=None):
+              fiducial_candidates=None, resume=False):
     """dynesty run with the relative-binning likelihood around `fiducial` (e.g. jim's
-    maximum-likelihood point).  strain/psds: {ifo: gwpy TimeSeries / FrequencySeries}."""
+    maximum-likelihood point).  resume=True continues from a checkpoint in outdir, if there is one.  strain/psds: {ifo: gwpy TimeSeries / FrequencySeries}."""
     import bilby
     srate = 2048 if f_max <= 896 else 4096
     ifos = bilby.gw.detector.InterferometerList(list(strain))
@@ -212,7 +212,7 @@ def run_bilby(event_gps, strain, psds, outdir, approximant="IMRPhenomXPHM", fidu
     t0 = time.time()
     res = bilby.run_sampler(like, priors, sampler="dynesty", nlive=nlive, npool=npool, outdir=str(outdir),
                             label=label, conversion_function=bilby.gw.conversion.generate_all_bbh_parameters,
-                            sample="acceptance-walk", naccept=60, check_point_delta_t=1800, resume=False)
+                            sample="acceptance-walk", naccept=60, check_point_delta_t=1800, resume=resume)
     return res, time.time() - t0
 
 

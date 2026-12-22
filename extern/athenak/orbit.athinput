@@ -1,0 +1,149 @@
+<comment>
+problem = two equal black holes without spin, almost two orbits and merger (run "R1" of Baker et al. 2006, doi:10.1103/PhysRevD.73.104002); mirror symmetric in z; needs TwoPuncturesC
+
+<job>
+basename = orbit
+
+<mesh>
+nghost = 4
+nx1    = 64
+x1min  = -128
+x1max  = 128
+ix1_bc = outflow
+ox1_bc = outflow
+nx2    = 64
+x2min  = -128
+x2max  = 128
+ix2_bc = outflow
+ox2_bc = outflow
+nx3    = 32
+x3min  = 0
+x3max  = 128
+ix3_bc = reflect
+ox3_bc = outflow
+
+<meshblock>
+nx1 = 16
+nx2 = 16
+nx3 = 16
+
+<time>
+evolution  = dynamic
+integrator = rk4
+cfl_number = 0.25
+nlim       = -1
+tlim       = 270
+ndiag      = 200
+
+# Spacing 4 M outside, halved at each level; the finest boxes follow the holes
+<mesh_refinement>
+refinement          = adaptive
+max_nmb_per_rank    = 640
+num_levels          = 8
+refinement_interval = 8
+
+<amr_criterion0>
+method = user
+
+<z4c_amr>
+method            = tracker
+radius_0_rad      = 31
+radius_0_reflevel = 2
+radius_1_rad      = 7
+radius_1_reflevel = 4
+
+<refined_region1>
+level = 2
+x1min = -31
+x1max = 31
+x2min = -31
+x2max = 31
+x3min = 0
+x3max = 31
+
+<refined_region2>
+level = 4
+x1min = -7
+x1max = 7
+x2min = -7
+x2max = 7
+x3min = 0
+x3max = 7
+
+<refined_region3>
+level = 7
+x1min = 2.8
+x1max = 3.7
+x2min = -0.45
+x2max = 0.45
+x3min = 0
+x3max = 0.45
+
+<refined_region4>
+level = 7
+x1min = -3.7
+x1max = -2.8
+x2min = -0.45
+x2max = 0.45
+x3min = 0
+x3max = 0.45
+
+<z4c>
+lapse_oplog     = 2.0
+lapse_harmonicf = 1.0
+lapse_harmonic  = 0.0
+lapse_advect    = 1.0
+shift_eta       = 2.0
+shift_advect    = 1.0
+diss            = 0.2
+chi_div_floor   = 1e-05
+damp_kappa1     = 0.02
+damp_kappa2     = 0.0
+nrad_wave_extraction = 2
+extraction_radius_0  = 20
+extraction_radius_1  = 30
+extraction_nlev      = 20
+waveform_dt          = 0.25
+co_0_type      = BH
+co_0_x         = 3.257
+co_0_radius    = 0.45
+co_0_reflevel  = 7
+co_0_out_every = 16
+co_1_type      = BH
+co_1_x         = -3.257
+co_1_radius    = 0.45
+co_1_reflevel  = 7
+co_1_out_every = 16
+
+<problem>
+par_b          = 3.257
+par_m_plus     = 0.483
+par_m_minus    = 0.483
+give_bare_mass = true
+par_P_plus1    = 0.0
+par_P_plus2    = 0.133
+par_P_minus1   = 0.0
+par_P_minus2   = -0.133
+npoints_A      = 30
+npoints_B      = 30
+npoints_phi    = 16
+
+<output1>
+file_type = hst
+dt        = 0.5
+
+<output2>
+file_type = bin
+variable  = z4c
+dt        = 0.5
+slice_x3  = 0.001
+
+<output3>
+file_type = bin
+variable  = weyl
+dt        = 0.5
+slice_x3  = 0.001
+
+<output4>
+file_type = rst
+dt        = 25

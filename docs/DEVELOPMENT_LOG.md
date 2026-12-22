@@ -350,3 +350,19 @@ its number of shells or its viscosity, so this is the likely explanation, not a 
 
 genrel bounces at 0.8706 (800 and 1600 cells) and 0.8751 (800 cells) and collapses at 0.8796 (800 and 1600 cells). Its dividing
 mass is therefore 0.875 to 0.880, against 0.879 to 0.888 from the separate program: agreement to about 1%.
+
+### 18:36 to 19:30: full-sky calibration done, two long runs started
+
+**Request, 18:36** (answers to three open questions)
+> 1. Yes, keep the copy's public commits with all the sensitive info about me, session links and timestamps, workstation paths removed
+> 2. Yes, download it
+> 3. Yes, you can start the simulation run for GW250114 with more accurate waveform model
+
+- **Full-sky calibration** (`scripts/gw_pp.py 50 OUT --full-sky`, nested sampler, sky position, polarisation and arrival time free): 50
+  simulated signals, combined p = 0.10. Per parameter: chirp mass 0.32, mass ratio 0.33, spins 0.16 and 0.28, distance 0.25, phase 0.31,
+  inclination 0.18, arrival time 0.30, polarisation 0.29, right ascension 0.63, declination 0.05. No significant bias, but
+  most values are on the low side, so a larger set would be worth running. The earlier full-sky attempt had been unreliable.
+- **GW250114 with IMRPhenomXPNR**: a direct Bilby run was started (8 processes, lowest priority, continues from a checkpoint after an
+  interruption). Its starting point is the best of the 2608 samples of the IMRPhenomXPHM run.
+- **Orbiting merger** (`extern/athenak/orbit.athinput`): run "R1" of Baker et al. 2006, with initial data from TwoPuncturesC. The first try
+  stopped because AthenaK wants an `<amr_criterion0>` block with `method = user`. The short test then ran, and the full run was started.
