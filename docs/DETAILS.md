@@ -451,8 +451,9 @@ is not computed. For dust, the count of rest mass drifts by 3% (3200 cells) to 2
 radiation closure gives about 7% too little light from a ball with a sharp edge.
 
 **Core collapse** (`scripts/nr_core_run.py`, movie `scripts/nr_core_movie.py`): a 1.42 solar-mass core bounces after
-48 ms at 5.6e14 g/cm³. Without neutrinos the shock leaves the star about 45 ms later; with the simple neutrino model it
-stalls near 208 km. Do not read the neutrino brightness as a prediction (one energy group, no chemistry).
+48 ms. Without neutrinos the shock leaves the star about 45 ms later; with the simple neutrino model it
+stalls near 208 km (1200 cells; 216 km with 600). The peak density at the bounce, 5.6e14 g/cm³, is not yet converged
+(5.0e14 with 600 cells). Do not read the neutrino brightness as a prediction (one energy group, no chemistry).
 
 ## Black-hole mergers in three dimensions (AthenaK)
 

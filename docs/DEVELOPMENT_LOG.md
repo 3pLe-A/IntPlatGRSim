@@ -315,3 +315,17 @@ Same star as at 04:04. Both runs bounce after 47.6 ms (centre passing 1e14 g/cm3
 Neutrinos carry away 1.2e52 erg by the end of the run, equal to the drop in the star's mass (0.0067 solar masses). The rest mass is conserved to 6e-11.
 A stalled shock is the known outcome of spherical models. The peak brightness, 3e54 erg/s, is an output of the rough neutrino
 model (one energy group, no chemistry) and should not be taken as a prediction. One resolution only (1200 cells).
+
+### 05:08: the core collapse at half the resolution
+
+| | 600 cells | 1200 cells |
+|---|---|---|
+| bounce | 47.51 ms | 47.50 ms |
+| density at the bounce (g/cm3) | 4.99e14 | 5.64e14 |
+| central density at the end, no neutrinos | 3.550e14 | 3.550e14 |
+| shock 15 / 30 ms after the bounce, no neutrinos | 408 / 770 km | 409 / 771 km |
+| shock 15 / 45 / 70 ms after the bounce, with neutrinos | 155 / 216 / 209 km | 150 / 208 / 201 km |
+| energy lost to neutrinos (erg) | 1.157e52 | 1.183e52 |
+| peak neutrino brightness (erg/s) | 2.3e54 | 3.0e54 |
+
+The stall and the shock without neutrinos hold up (4% and below 1%). The density peak and the brightness peak, both very short, are not converged.
