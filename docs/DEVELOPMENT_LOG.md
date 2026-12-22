@@ -345,3 +345,8 @@ With viscosity 2 the dividing mass falls from 0.915-0.933 (50 shells) to 0.888-0
 units of today's solar mass, where the disputed sphere has 0.897. genrel collapses at 0.880 (800 cells). So at high resolution
 both methods say "collapse", and a coarse grid or strong viscosity gives the paper's bounce. The paper does not state
 its number of shells or its viscosity, so this is the likely explanation, not a proven one.
+
+### 05:18: genrel's dividing mass for the same case
+
+genrel bounces at 0.8706 (800 and 1600 cells) and 0.8751 (800 cells) and collapses at 0.8796 (800 and 1600 cells). Its dividing
+mass is therefore 0.875 to 0.880, against 0.879 to 0.888 from the separate program: agreement to about 1%.
