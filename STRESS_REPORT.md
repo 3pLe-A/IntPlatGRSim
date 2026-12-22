@@ -166,6 +166,7 @@ time. There is thermal headroom left.
   IMRPhenomXPHM. For GW150914 it works with IMRPhenomXPNR (407 of 2000) and the shifts are small.
 - No chart through Kerr's ring.
 - Collapse or bounce of neutron spheres (May & White 1966, Table I): 6 of 7 cases agree. A sphere of 0.892 solar masses
-  bounces in the paper and collapses in genrel, whose dividing mass is 0.86 to 0.89. Cause unknown; not a matter of resolution.
+  bounces in the paper and collapses in genrel. Most likely the paper's shells were too coarse: an independent version
+  of its own method (`scripts/may_white_lagrangian.cpp`) bounces with 50 shells and collapses with 100 or more (moderate viscosity).
 - Not tested: the CUDA race checker, the Bilby pipeline under these extremes, full-sky
   recovery at low SNR, and glitches overlapping a signal in parameter estimation.

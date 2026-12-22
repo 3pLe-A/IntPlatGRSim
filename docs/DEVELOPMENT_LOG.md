@@ -329,3 +329,19 @@ model (one energy group, no chemistry) and should not be taken as a prediction. 
 | peak neutrino brightness (erg/s) | 2.3e54 | 3.0e54 |
 
 The stall and the shock without neutrinos hold up (4% and below 1%). The density peak and the brightness peak, both very short, are not converged.
+
+### 05:11: why one May & White case differs
+
+`scripts/may_white_lagrangian.cpp` is a separate, short program with the paper's own method: shells that move with the gas, and
+artificial viscosity. It shares no code with genrel. For the disputed sphere (0.892 solar masses in the paper, equation of state (i)):
+
+| shells | no viscosity | viscosity 2 | viscosity 4 |
+|---|---|---|---|
+| 50 | bounces | bounces | bounces |
+| 100 | collapses | collapses | bounces |
+| 200 | collapses | collapses | collapses |
+
+With viscosity 2 the dividing mass falls from 0.915-0.933 (50 shells) to 0.888-0.897 (100) and settles at 0.879-0.888 (200 and 400), in
+units of today's solar mass, where the disputed sphere has 0.897. genrel collapses at 0.880 (800 cells). So at high resolution
+both methods say "collapse", and a coarse grid or strong viscosity gives the paper's bounce. The paper does not state
+its number of shells or its viscosity, so this is the likely explanation, not a proven one.
