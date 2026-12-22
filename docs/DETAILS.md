@@ -471,3 +471,6 @@ AthenaK updates 13 million cells per second in double precision and fits about 7
 Result (equal masses, at rest 6 M apart, `scripts/nr_merger_check.py`): the merged hole rings at Mω = 0.3744 − 0.0890i,
 against 0.3737 − 0.0890i in theory, and about 5.8e-4 of the mass is radiated, including the spurious burst in the initial data.
 One resolution only, no convergence test. `scripts/nr_merger_movie.py` renders it.
+
+Two holes that orbit before they merge: `extern/athenak/orbit.athinput`. Download and build TwoPuncturesC, link its folder as
+`twopuncturesc` inside AthenaK's, and configure with `-DPROBLEM=z4c/two_punctures/z4c_two_puncture`. About 36 s per M of time.

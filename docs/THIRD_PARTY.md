@@ -43,6 +43,7 @@ Publishing the source raises no such question.
 | ffmpeg | LGPL or GPL, depending on the build | writes PNG and MP4 files; genrel starts it as a separate process |
 | gevolution 1.2, LATfield2 | MIT, MIT-style; cite Nature Phys. 12, 346 (2016) | relativistic N-body runs |
 | AthenaK (commit d59a54b, December 2026) | BSD-3-Clause; cite [arXiv:2409.16053](https://arxiv.org/abs/2409.16053) and [arXiv:2409.10383](https://arxiv.org/abs/2409.10383) | black-hole mergers in full 3D; `extern/athenak/` holds our problem file, based on AthenaK's own example |
+| [TwoPuncturesC](https://github.com/computationalrelativity/TwoPuncturesC) (commit ec563ae) | no licence file, so nothing from it is included here; cite [arXiv:gr-qc/0404056](https://arxiv.org/abs/gr-qc/0404056) and [arXiv:2101.08289](https://arxiv.org/abs/2101.08289) | initial data of the orbiting merger; put it in AthenaK's folder as `twopuncturesc` |
 | CAMB 2.0.5 | LGPL **plus extra conditions** | cross-check in `scripts/cosmo_vs_camb.py` only |
 
 CAMB's extra conditions (for example, that papers using its results go to
