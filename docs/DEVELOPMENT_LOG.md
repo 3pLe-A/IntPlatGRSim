@@ -366,3 +366,12 @@ mass is therefore 0.875 to 0.880, against 0.879 to 0.888 from the separate progr
   interruption). Its starting point is the best of the 2608 samples of the IMRPhenomXPHM run.
 - **Orbiting merger** (`extern/athenak/orbit.athinput`): run "R1" of Baker et al. 2006, with initial data from TwoPuncturesC. The first try
   stopped because AthenaK wants an `<amr_criterion0>` block with `method = user`. The short test then ran, and the full run was started.
+
+### 19:30 to 19:50: two failures of the orbiting merger, and their fixes
+
+- **Out of blocks.** The run stopped at t = 5.3 M: the fine grid that follows the holes needed 662 blocks, 640 were allowed. A 16 GB card holds
+  about 690. A small model of the grid (it reproduces the 452 and 662 blocks of the real run) gave a peak of 704 over the whole orbit. With a domain
+  25% wider and the same number of cells the peak is 676. The finest spacing is now M/26 instead of M/32.
+- **Lost hole.** AthenaK then stopped with "couldn't find the compact object": round-off had put a hole at z = -7e-27, just below the mirror plane.
+  `extern/athenak/tracker-mirror.patch` (two lines) reflects it back.
+- **Public copy**: a separate copy with all commits kept and private details removed was prepared. All 100 Python tests pass.

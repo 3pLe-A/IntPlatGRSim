@@ -7,18 +7,18 @@ basename = orbit
 <mesh>
 nghost = 4
 nx1    = 64
-x1min  = -128
-x1max  = 128
+x1min  = -160
+x1max  = 160
 ix1_bc = outflow
 ox1_bc = outflow
 nx2    = 64
-x2min  = -128
-x2max  = 128
+x2min  = -160
+x2max  = 160
 ix2_bc = outflow
 ox2_bc = outflow
 nx3    = 32
 x3min  = 0
-x3max  = 128
+x3max  = 160
 ix3_bc = reflect
 ox3_bc = outflow
 
@@ -35,10 +35,11 @@ nlim       = -1
 tlim       = 270
 ndiag      = 200
 
-# Spacing 4 M outside, halved at each level; the finest boxes follow the holes
+# Spacing 5 M outside, halved at each level (finest M/26); the finest boxes follow the holes.  The orbit needs up to 676
+# blocks; about 690 fit on a 16 GB card.  Apply tracker-mirror.patch to AthenaK first
 <mesh_refinement>
 refinement          = adaptive
-max_nmb_per_rank    = 640
+max_nmb_per_rank    = 690
 num_levels          = 8
 refinement_interval = 8
 
@@ -146,4 +147,4 @@ slice_x3  = 0.001
 
 <output4>
 file_type = rst
-dt        = 25
+dt        = 20

@@ -1,0 +1,13 @@
+diff --git a/src/z4c/compact_object_tracker.cpp b/src/z4c/compact_object_tracker.cpp
+index 36a7e20..3b5b409 100644
+--- a/src/z4c/compact_object_tracker.cpp
++++ b/src/z4c/compact_object_tracker.cpp
+@@ -146,6 +146,8 @@ void CompactObjectTracker::EvolveTracker(MeshBlockPack *pmbp) {
+       for (int a = 0; a < NDIM; ++a) {
+         pos[a] += pmesh->dt * vel[a];
+       }
++      // on a half domain with a mirror at x3min, round-off must not push the object below it
++      if (pos[2] < pmesh->mesh_size.x3min) {pos[2] = 2.0*pmesh->mesh_size.x3min - pos[2];}
+     } else {
+       auto &padm = pmbp->padm;
+       auto &size = pmbp->pmb->mb_size;
