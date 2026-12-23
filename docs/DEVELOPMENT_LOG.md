@@ -392,6 +392,6 @@ mass is therefore 0.875 to 0.880, against 0.879 to 0.888 from the separate progr
 
 The mass of the merged hole and the radiated energy add up to 1.007, so the numbers are consistent to about 1%. One resolution only.
 
-**Fault in the movie**: 77 of 541 pictures of the wave field contained square patches. AthenaK saves old wave data in blocks that it has just
+**Fault in the movie**: 16 of 541 pictures of the wave field contained square patches (a first count, made on a coarser grid, wrongly said 77). AthenaK saves old wave data in blocks that it has just
 rearranged. The wave signal is not affected (it is smooth at every step). The movie script now recognises such pictures, because two equal holes must look the
 same after half a turn, and keeps showing the previous one.
