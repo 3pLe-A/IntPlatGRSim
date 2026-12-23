@@ -129,6 +129,7 @@ void ProblemGenerator::UserProblem(ParameterInput *pin, const bool restart) {
       for (int a = 0; a < 4; ++a)
         for (int b = 0; b < 4; ++b) q[n] += wr[a]*wt[b]*tab(n, ir + a, it + b);
     }
+    if (z < 0) q[5] = -q[5];  // odd across the equator; the table covers z >= 0
     Real N = exp(q[0]), A2 = q[1], w = q[3];
     Real B2 = A2 + q[2]*cyl2;
     Real mv[3] = {-y, x, 0.0};

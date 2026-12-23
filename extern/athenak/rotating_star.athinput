@@ -6,20 +6,20 @@ basename = rotstar
 
 <mesh>
 nghost = 4
-nx1    = 48
-x1min  = -192
-x1max  = 192
+nx1    = 64
+x1min  = -256
+x1max  = 256
 ix1_bc = outflow
 ox1_bc = outflow
-nx2    = 48
-x2min  = -192
-x2max  = 192
+nx2    = 64
+x2min  = -256
+x2max  = 256
 ix2_bc = outflow
 ox2_bc = outflow
-nx3    = 48
-x3min  = -192
-x3max  = 192
-ix3_bc = outflow
+nx3    = 32
+x3min  = 0
+x3max  = 256
+ix3_bc = reflect
 ox3_bc = outflow
 
 <meshblock>
@@ -35,36 +35,27 @@ nlim       = -1
 tlim       = 250
 ndiag      = 100
 
-# spacing 8 outside, 0.25 over the star, 0.125 within 4 of the centre
+# spacing 8 outside, halved in nested boxes of 4 x 4 x 2 blocks: 0.25 over the star (its equator is at 7.62), 0.125 within 4
 <mesh_refinement>
 refinement       = static
-max_nmb_per_rank = 700
+max_nmb_per_rank = 210
 
 <refined_region1>
-level = 4
-x1min = -11.9
-x1max = 11.9
-x2min = -11.9
-x2max = 11.9
-x3min = -7.9
+level = 5
+x1min = -7.9
+x1max = 7.9
+x2min = -7.9
+x2max = 7.9
+x3min = 0
 x3max = 7.9
 
 <refined_region2>
-level = 5
-x1min = -11.9
-x1max = 11.9
-x2min = -11.9
-x2max = 11.9
-x3min = -7.9
-x3max = 7.9
-
-<refined_region3>
 level = 6
 x1min = -3.9
 x1max = 3.9
 x2min = -3.9
 x2max = 3.9
-x3min = -3.9
+x3min = 0
 x3max = 3.9
 
 <coord>
@@ -74,7 +65,7 @@ a               = 0.0
 excise          = true
 excision_scheme = lapse
 excise_lapse    = 0.05
-dexcise         = 1.0e-10
+dexcise         = 1.0e-12
 texcise         = 1.0e-8
 
 <mhd>
@@ -84,7 +75,7 @@ dyn_error       = reset_floor
 reconstruct     = ppmx
 rsolver         = hlle
 gamma           = 2.0
-dfloor          = 1.0e-10
+dfloor          = 1.0e-12
 tfloor          = 1.0e-8
 dthreshold      = 1.02
 dyn_scratch     = 1
@@ -104,11 +95,11 @@ diss            = 0.5
 chi_div_floor   = 1e-05
 damp_kappa1     = 0.02
 damp_kappa2     = 0.0
-nrad_wave_extraction = 2
-extraction_radius_1  = 40
-extraction_radius_2  = 80
+nrad_wave_extraction = 1
+extraction_radius_0  = 40
 waveform_dt     = 0.5
 
+# needs fastflow-mirror.patch (points below z = 0; derivatives near block faces)
 <fastflow>
 num_horizons     = 1
 ntheta           = 16
@@ -130,21 +121,31 @@ data_format = %20.12e
 <output2>
 file_type = bin
 variable  = mhd_w
+id        = fluid_xy
 dt        = 1.0
 slice_x3  = 0.0
 
 <output3>
 file_type = bin
 variable  = mhd_w
+id        = fluid_xz
 dt        = 1.0
 slice_x2  = 0.0
 
 <output4>
 file_type = bin
 variable  = z4c
+id        = metric_xy
 dt        = 1.0
 slice_x3  = 0.0
 
 <output5>
+file_type = bin
+variable  = z4c
+id        = metric_xz
+dt        = 1.0
+slice_x2  = 0.0
+
+<output6>
 file_type = rst
 dt        = 50.0

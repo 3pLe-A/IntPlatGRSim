@@ -1,0 +1,85 @@
+diff --git a/src/z4c/fastflow.cpp b/src/z4c/fastflow.cpp
+index ddc621e..59a2c91 100644
+--- a/src/z4c/fastflow.cpp
++++ b/src/z4c/fastflow.cpp
+@@ -588,12 +588,13 @@ void FastFlow::MetricInterp() {
+   // Explicitely capture the variables for the Kokkos kernel.
+   auto &polar_pos = gl_grid->polar_pos;
+   auto &u_adm = pmbp->padm->u_adm;
+-  auto &dg_ = dg;
+   auto &gi_ = g_interp;
+   auto &Ki_ = K_interp;
+   auto &dgi_ = dg_interp;
+   auto &havepoint_ = havepoint;
+   auto &rr_ = rr;
++  // With a mesh that is mirrored at z = 0, points below the plane use the values above it.
++  const bool mirror = (pmbp->pmesh->mesh_size.x3min == 0.0);
+ 
+   // Resolve the host pointers on the
+   // ADM indices.
+@@ -627,7 +628,8 @@ void FastFlow::MetricInterp() {
+     Real z = zc + rr_(p) * Kokkos::cos(theta);
+     pos[0] = x;
+     pos[1] = y;
+-    pos[2] = z;
++    const bool below = mirror && z < 0;
++    pos[2] = below ? -z : z;
+ 
+     // Compute interpolation indices and weights (inline).
+     auto ind_and_wghts = IndicesAndWeights<NGHOST>(indcs, size, pos, nmb);
+@@ -645,9 +647,52 @@ void FastFlow::MetricInterp() {
+         Ki_(b,p) = InterpolateLagrange<NGHOST>(u_adm, Kind[b], indcs, ind_and_wghts);
+       }
+ 
+-      // Metric derivatives
+-      for (int c = 0; c < NDRVSSPMETRIC; ++c) {
+-        dgi_(c,p) = InterpolateLagrange<NGHOST>(dg_, c, indcs, ind_and_wghts);
++      // Metric derivatives, from the derivative of the interpolating polynomial of g_ij.  The array dg is
++      // not filled in ghost zones, which the stencil of a point near a block's face reaches.
++      const int n = 2*NGHOST;
++      const int m = ind_and_wghts.ii0;
++      const Real h[3] = {size.d_view(m).dx1, size.d_view(m).dx2, size.d_view(m).dx3};
++      const Real xmin[3] = {size.d_view(m).x1min, size.d_view(m).x2min, size.d_view(m).x3min};
++      const int i0[3] = {ind_and_wghts.ii1, ind_and_wghts.ii2, ind_and_wghts.ii3};
++      Real w[3][2*NGHOST], dw[3][2*NGHOST];
++      for (int d = 0; d < 3; ++d) {
++        const Real t = (pos[d] - xmin[d])/h[d] - 0.5 - (i0[d] - NGHOST + 1);
++        for (int i = 0; i < n; ++i) {
++          w[d][i] = 1.0;
++          dw[d][i] = 0.0;
++          for (int j = 0; j < n; ++j) {
++            if (j == i) continue;
++            dw[d][i] = (dw[d][i]*(t - j) + w[d][i])/(i - j);
++            w[d][i] *= (t - j)/(i - j);
++          }
++          dw[d][i] /= h[d];
++        }
++      }
++      for (int a = 0; a < NSPMETRIC; ++a) {
++        Real sum[3] = {0.0, 0.0, 0.0};
++        for (int k = 0; k < n; ++k) {
++          for (int j = 0; j < n; ++j) {
++            for (int i = 0; i < n; ++i) {
++              const Real v = u_adm(m, gind[a], i0[2] - NGHOST + 1 + k + indcs.ks,
++                                   i0[1] - NGHOST + 1 + j + indcs.js, i0[0] - NGHOST + 1 + i + indcs.is);
++              sum[0] += v*dw[0][i]*w[1][j]*w[2][k];
++              sum[1] += v*w[0][i]*dw[1][j]*w[2][k];
++              sum[2] += v*w[0][i]*w[1][j]*dw[2][k];
++            }
++          }
++        }
++        for (int d = 0; d < 3; ++d) dgi_(d*NSPMETRIC + a,p) = sum[d];
++      }
++
++      if (below) {  // odd in z: components with one or three z indices (xz and yz are 2 and 4)
++        for (int a = 0; a < NSPMETRIC; ++a) {
++          const Real sg = (a == 2 || a == 4) ? -1.0 : 1.0;
++          gi_(a,p) *= sg;
++          Ki_(a,p) *= sg;
++          dgi_(a,p) *= sg;
++          dgi_(NSPMETRIC + a,p) *= sg;
++          dgi_(2*NSPMETRIC + a,p) *= -sg;
++        }
+       }
+     }
+   });
