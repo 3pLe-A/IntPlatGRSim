@@ -395,3 +395,12 @@ The mass of the merged hole and the radiated energy add up to 1.007, so the numb
 **Fault in the movie**: 16 of 541 pictures of the wave field contained square patches (a first count, made on a coarser grid, wrongly said 77). AthenaK saves old wave data in blocks that it has just
 rearranged. The wave signal is not affected (it is smooth at every step). The movie script now recognises such pictures, because two equal holes must look the
 same after half a turn, and keeps showing the previous one.
+
+### 14:30: decisions on the public release
+
+**Request**
+> Commit dates will stay
+> Take copyright name from the github account
+> Public release should also be on the github from my account, find a connector or plugin
+
+The copyright line now carries the GitHub profile name, 3pLe_A.

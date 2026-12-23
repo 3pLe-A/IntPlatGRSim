@@ -111,5 +111,5 @@ the cosmology part (Mpc) and the gravitational-wave part (solar masses, Mpc, sec
 
 ## Licence
 
-Copyright (C) 2026 3plea. GPL-3.0-or-later; see [LICENSE](LICENSE). It comes
+Copyright (C) 2026 3pLe_A. GPL-3.0-or-later; see [LICENSE](LICENSE). It comes
 with no warranty.
