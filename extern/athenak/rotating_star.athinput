@@ -1,0 +1,150 @@
+<comment>
+problem = collapse of a uniformly rotating neutron star (model D4 of Baiotti et al. 2005, gr-qc/0403029) to a black hole; units G = c = M_sun = 1
+
+<job>
+basename = rotstar
+
+<mesh>
+nghost = 4
+nx1    = 48
+x1min  = -192
+x1max  = 192
+ix1_bc = outflow
+ox1_bc = outflow
+nx2    = 48
+x2min  = -192
+x2max  = 192
+ix2_bc = outflow
+ox2_bc = outflow
+nx3    = 48
+x3min  = -192
+x3max  = 192
+ix3_bc = outflow
+ox3_bc = outflow
+
+<meshblock>
+nx1 = 16
+nx2 = 16
+nx3 = 16
+
+<time>
+evolution  = dynamic
+integrator = rk3
+cfl_number = 0.25
+nlim       = -1
+tlim       = 250
+ndiag      = 100
+
+# spacing 8 outside, 0.25 over the star, 0.125 within 4 of the centre
+<mesh_refinement>
+refinement       = static
+max_nmb_per_rank = 700
+
+<refined_region1>
+level = 4
+x1min = -11.9
+x1max = 11.9
+x2min = -11.9
+x2max = 11.9
+x3min = -7.9
+x3max = 7.9
+
+<refined_region2>
+level = 5
+x1min = -11.9
+x1max = 11.9
+x2min = -11.9
+x2max = 11.9
+x3min = -7.9
+x3max = 7.9
+
+<refined_region3>
+level = 6
+x1min = -3.9
+x1max = 3.9
+x2min = -3.9
+x2max = 3.9
+x3min = -3.9
+x3max = 3.9
+
+<coord>
+general_rel     = true
+m               = 1.0
+a               = 0.0
+excise          = true
+excision_scheme = lapse
+excise_lapse    = 0.05
+dexcise         = 1.0e-10
+texcise         = 1.0e-8
+
+<mhd>
+eos             = ideal
+dyn_eos         = ideal
+dyn_error       = reset_floor
+reconstruct     = ppmx
+rsolver         = hlle
+gamma           = 2.0
+dfloor          = 1.0e-10
+tfloor          = 1.0e-8
+dthreshold      = 1.02
+dyn_scratch     = 1
+fofc            = true
+enforce_maximum = false
+
+<adm>
+
+<z4c>
+lapse_oplog     = 2.0
+lapse_harmonicf = 1.0
+lapse_harmonic  = 0.0
+lapse_advect    = 1.0
+shift_eta       = 1.0
+shift_advect    = 1.0
+diss            = 0.5
+chi_div_floor   = 1e-05
+damp_kappa1     = 0.02
+damp_kappa2     = 0.0
+nrad_wave_extraction = 2
+extraction_radius_1  = 40
+extraction_radius_2  = 80
+waveform_dt     = 0.5
+
+<fastflow>
+num_horizons     = 1
+ntheta           = 16
+lmax             = 8
+initial_radius_0 = 1.5
+start_time_0     = 80
+flow_iterations_0 = 200
+
+<problem>
+star            = star.bin
+pressure_factor = 0.98
+user_hist       = true
+
+<output1>
+file_type   = hst
+dt          = 0.5
+data_format = %20.12e
+
+<output2>
+file_type = bin
+variable  = mhd_w
+dt        = 1.0
+slice_x3  = 0.0
+
+<output3>
+file_type = bin
+variable  = mhd_w
+dt        = 1.0
+slice_x2  = 0.0
+
+<output4>
+file_type = bin
+variable  = z4c
+dt        = 1.0
+slice_x3  = 0.0
+
+<output5>
+file_type = rst
+dt        = 50.0
