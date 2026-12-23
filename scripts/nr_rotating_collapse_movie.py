@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Movie of a rotating neutron star collapsing to a black hole, computed by AthenaK (extern/athenak/rotating_star.athinput).
 Left: density in the equatorial plane, with dots carried by the matter.  Middle: density in a plane through the axis.  White line: horizon.
-Usage: nr_rotating_collapse_movie.py RUN_DIR OUTDIR [--still TIME]     (units of the run: G = c = M_sun = 1)"""
+Usage: nr_rotating_collapse_movie.py RUN_DIR OUTDIR [--still TIME] [--pictures N]     (units of the run: G = c = M_sun = 1)"""
 import glob
 import sys
 from contextlib import nullcontext
@@ -64,6 +64,7 @@ if __name__ == "__main__":
     run, out = sys.argv[1:3]
     names = {k: sorted(glob.glob(f"{run}/bin/*.{k}.*.bin")) for k in ("fluid_xy", "fluid_xz", "metric_xy")}
     n = min(map(len, names.values()))
+    n = min(n, int(sys.argv[sys.argv.index("--pictures") + 1])) if "--pictures" in sys.argv else n
     hist = np.loadtxt(f"{run}/rotstar.user.hst")
     hor = horizons(run)
     ht = np.array(sorted(hor))
@@ -82,13 +83,13 @@ if __name__ == "__main__":
     fig.text(0.035, 0.955, "A spinning neutron star collapses to a black hole", fontsize=24)
     txt = fig.text(0.965, 0.955, "", fontsize=20, ha="right")
     B = fig.add_axes([0.06, 0.07, 0.355, 0.095]); D = fig.add_axes([0.53, 0.07, 0.355, 0.095])
-    B.set_title("central density  g/cm³", loc="left", fontsize=13); D.set_title("slowest clock (1 = far away)", loc="left", fontsize=13)
+    B.set_title("highest density  g/cm³", loc="left", fontsize=13); D.set_title("slowest clock (1 = far away)", loc="left", fontsize=13)
     rho = 6.17714e17  # G = c = M_sun = 1 -> g/cm^3
     tm = hist[:, 0] * MS
     B.plot(tm, hist[:, 2] * rho, color=GRID); D.plot(tm, hist[:, 3], color=GRID); B.set_yscale("log")
     lb, = B.plot([], [], color=C[1]); ld, = D.plot([], [], color=C[0])
     for a in (B, D):
-        a.set_xlim(0, tm[-1]); a.set_xlabel("time  ms", labelpad=1, fontsize=12); a.tick_params(labelsize=11)
+        a.set_xlim(0, (n - 1) * MS); a.set_xlabel("time  ms", labelpad=1, fontsize=12); a.tick_params(labelsize=11)
         if hor:
             a.axvline(ht[0] * MS, color=MUTED, lw=1, ls="--")
     # dots on circles, only where there is matter
@@ -103,15 +104,19 @@ if __name__ == "__main__":
         assert abs(T - T2) + abs(T - T3) < 1e-6
         return T, bl, side, me
 
-    def draw(T, bl, side, p):
-        ims[0].set_data(np.maximum(picture([(*b[:4], b[4][:1]) for b in bl], g)[0] * rho, lo))
+    def density(bl, side):  # logarithm of the density in both planes
         s = picture(side, g)[0]
         s = np.where(g[:, None] >= 0, s, s[::-1])
-        ims[1].set_data(np.maximum(s * rho, lo))
-        near = ht[np.abs(ht - T) < 0.6] if hor else []
+        return [np.log(np.maximum(q * rho, lo)) for q in (picture([(*b[:4], b[4][:1]) for b in bl], g)[0], s)]
+
+    def draw(T, both, p):
+        for im, q in zip(ims, both):
+            im.set_data(np.exp(q))
         rad = np.zeros(p.shape[1])
-        if len(near):
-            c, f = hor[near[np.argmin(np.abs(near - T))]], np.linspace(0, 2 * np.pi, 241)
+        hole = len(ht) and T >= ht[0]
+        if hole:
+            f = np.linspace(0, 2 * np.pi, 241)
+            c = np.array([np.interp(T, ht, q) for q in np.array([hor[t] for t in ht]).T])
             q = legval(np.cos(f), c)
             rims[1].set_xy(np.c_[q * np.sin(f), q * np.cos(f)] * KM)
             e = legval(0.0, c); rad += e
@@ -120,7 +125,7 @@ if __name__ == "__main__":
         dots.set_data(p[0, v] * KM, p[1, v] * KM)
         i = hist[:, 0] <= T + 1e-6
         lb.set_data(tm[i], hist[i, 2] * rho); ld.set_data(tm[i], hist[i, 3])
-        txt.set_text(f"{T * MS:.3f} ms" + ("   black hole" if len(near) else ""))
+        txt.set_text(f"{T * MS:.3f} ms" + ("   black hole" if hole else ""))
 
     only = float(sys.argv[sys.argv.index("--still") + 1]) if "--still" in sys.argv else None
     w = writer()
@@ -129,18 +134,18 @@ if __name__ == "__main__":
         prev = None
         for k in range(n):
             T, bl, side, me = frame(k)
+            new = density(bl, side)
             if prev is not None:  # carry the dots: 8 small midpoint steps, velocity blended in time
-                T0, b0, m0 = prev
+                T0, b0, m0, old = prev
                 h = (T - T0) / 8
                 vel = lambda p, a: (1 - a) * velocity([(*b[:4], b[4][1:]) for b in b0], m0, p) + a * velocity([(*b[:4], b[4][1:]) for b in bl], me, p)
-                for j in range(8):
-                    q = pts + 0.5 * h * vel(pts, j / 8)
-                    pts = pts + h * vel(q, (j + 0.5) / 8)
-            prev = (T, bl, me)
-            if only is None or T >= only:
-                draw(T, bl, side, pts)
-                if only is not None:
-                    fig.savefig(f"{out}/nr_rotating_collapse_still.png"); break
-                for _ in range(4):
-                    w.grab_frame()
+                for j in range(1, 9):
+                    q = pts + 0.5 * h * vel(pts, (j - 1) / 8)
+                    pts = pts + h * vel(q, (j - 0.5) / 8)
+                    if only is None and j % 2 == 0:  # four pictures for every saved state
+                        draw(T0 + j * h, [(1 - j / 8) * u + j / 8 * v for u, v in zip(old, new)], pts)
+                        w.grab_frame()
+            prev = (T, bl, me, new)
+            if only is not None and T >= only:
+                draw(T, new, pts); fig.savefig(f"{out}/nr_rotating_collapse_still.png"); break
     print(f"{n} pictures" if only is None else f"still at t = {T}")

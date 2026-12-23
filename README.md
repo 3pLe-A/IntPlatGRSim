@@ -50,7 +50,8 @@ has the full list with numbers.
   pressure, shocks and simplified radiation, without rotation or magnetic fields, and the computed spacetime ends where a
   horizon forms. Real neutrino physics is only roughly imitated. In full 3D, the separate code
   [AthenaK](https://github.com/IAS-Astrophysics/athenak) solves the equations with our setups in `extern/athenak`: a head-on
-  collision and an orbiting merger of equal black holes without spin, each at one resolution. A rotating collapse is not covered.
+  collision and an orbiting merger of equal black holes without spin, each at one resolution, and the collapse of a uniformly rotating neutron
+  star to a black hole. That collapse uses a simple gas, without neutrinos, magnetic fields or an explosion.
   The gravitational-wave source movies come from waveform models; they are reconstructions, not solutions.
 - **The symbolic solver covers a fixed set of symmetries and matter types**, not
   arbitrary input. For rotating (axisymmetric) spacetimes and scalar fields it gives the equations only.
@@ -129,7 +130,7 @@ This project has been tested on a single workstation. If your institution has a 
 that we do not have, we would be glad if you tried it. The most useful tests are:
 
 - building and running `ctest` on AMD or Intel GPUs, ARM processors, or newer NVIDIA cards;
-- the two black-hole mergers (`extern/athenak`) at two or three higher resolutions. We have only one resolution each, so
+- the two black-hole mergers and the rotating collapse (`extern/athenak`) at two or three higher resolutions. We have only one good resolution each, so
   their numerical error is unknown;
 - comparing any result with your own code, above all where [STRESS_REPORT.md](STRESS_REPORT.md) lists a doubt.
 

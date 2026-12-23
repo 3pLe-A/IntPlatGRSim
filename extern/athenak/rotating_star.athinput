@@ -104,9 +104,12 @@ waveform_dt     = 0.5
 num_horizons     = 1
 ntheta           = 16
 lmax             = 8
-initial_radius_0 = 1.5
-start_time_0     = 80
-flow_iterations_0 = 200
+initial_radius_0 = 3.0
+start_time_0     = 100
+stop_time_0      = 1e9   # the default, -1, means never
+mass_tol_0       = 1e-8
+flow_iterations_0 = 1000  # the first search needs about 500
+verbose          = false
 
 <problem>
 star            = star.bin

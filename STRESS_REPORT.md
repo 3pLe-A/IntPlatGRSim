@@ -162,6 +162,7 @@ time. There is thermal headroom left.
 
 - Numerical relativity only in spherical symmetry: no rotating collapse.
 - Black-hole mergers in 3D (AthenaK): one head-on and one orbiting merger (equal masses, no spin), each at one resolution.
+- Rotating collapse in 3D (AthenaK): two uniformly rotating stars at one good resolution. Half that resolution is too coarse: the black hole's spin drifts from 0.54 to 0.59.
 - Reweighting GW250114 to better waveform models leaves 7 to 32 usable samples of 2000, so its estimates still rest on
   IMRPhenomXPHM. For GW150914 it works with IMRPhenomXPNR (407 of 2000) and the shifts are small.
 - No chart through Kerr's ring.

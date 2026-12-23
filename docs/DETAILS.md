@@ -477,3 +477,26 @@ Two holes that orbit before they merge: `extern/athenak/orbit.athinput`. Downloa
 (`git apply`), create `waveforms` in the run folder and configure with `-DPROBLEM=z4c/two_punctures/z4c_two_puncture`. About 26 s per M of time.
 Result: two orbits, then a hole with spin 0.70 (accepted value 0.69) and mass 0.970 M, both read off its ringing; 3.7% of the mass is
 radiated. One resolution only. `scripts/nr_merger_movie.py` renders it (it holds the wave panel where AthenaK saved stale blocks).
+
+## Collapse of a rotating neutron star (AthenaK)
+
+`genrel.rotating_star.rotating_star(rho_c, axis_ratio, K, Gamma)` computes a uniformly rotating star in equilibrium in a few seconds. It reproduces the mass, radius,
+spin rate and angular momentum of the eight models in Table I of [Baiotti et al. 2005](https://arxiv.org/abs/gr-qc/0403029) within about 0.6%.
+`export_athenak(star, path)` writes the table that `extern/athenak/rotating_star.cpp` reads:
+
+1. copy the `.cpp` into AthenaK's `src/pgen/dyn_grmhd/`, apply `extern/athenak/fastflow-mirror.patch` and configure with `-DPROBLEM=dyn_grmhd/rotating_star`;
+2. put the table next to `rotating_star.athinput` as `star.bin`, make the folders `horizons` and `waveforms`, and run `athena -i rotating_star.athinput`.
+
+The pressure is lowered by 2% at the start, as in the paper, and the star falls in. Units: G = c = M_sun = 1, gas with p = 100 rho^2. Grid spacing 0.125 (0.18 km)
+in the centre, mirror symmetry at the equator, 9 GB of GPU memory, 32 minutes on an RTX 4080 SUPER.
+
+| | slow star (D1) | paper | fast star (D4) | paper |
+|---|---|---|---|---|
+| spin J/M^2 of the star | 0.207 | 0.206 | 0.544 | 0.543 |
+| horizon first found | 0.549 ms | 0.546 ms | 0.639 ms | 0.649 ms |
+| spin of the black hole | 0.207 | 0.21 | 0.542 | 0.54 |
+| mass of the black hole / of the star | 0.998 | | 0.998 | |
+| angular momentum, hole / star | 0.994 | | 0.994 | |
+
+At twice the spacing the fast star's horizon appears at 0.670 ms, and the spin of the hole drifts from 0.54 to 0.59 with nothing falling in: too coarse. There is no run at a
+finer grid, so the error of the main run is not measured, only bounded by the comparison above. `scripts/nr_rotating_collapse_movie.py` makes the movie.
