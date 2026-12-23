@@ -404,3 +404,66 @@ same after half a turn, and keeps showing the previous one.
 > Public release should also be on the github from my account, find a connector or plugin
 
 The copyright line now carries the GitHub profile name, 3pLe_A.
+
+### 15:07: published
+
+The cleaned copy went public at https://github.com/3pLe-A/genrel with all 56 commits. Checks: a scan of every version of every file, file name and commit
+message found no private details, and an anonymous clone was identical to the prepared copy.
+
+Installing GitHub's `gh` tool through Homebrew failed on macOS 14 (no ready-made package, and the source build stopped on a download), so GitHub's own signed
+build was used.
+
+### 15:12: showcase movies
+
+**Request**: "you should actually at least release one or two movies as showcases"
+
+The orbiting merger and the core collapse are published at https://github.com/3pLe-A/genrel/releases/tag/movies, with animated previews.
+
+### 15:20: new name
+
+On request the public repository was renamed from `genrel` to `IntPlatGRSim`, titled "Integrated Platform for General Relativity Simulations". The programs and
+the Python package keep the name `genrel`. The older addresses above forward to the new one.
+
+### 15:23: were the listed limits really overcome?
+
+**Request**: "The limits written in `README.md` were supposedly overcome as you wrote, no? If not, what's the reason?"
+
+Partly. Two entries were out of date (the size of the calibration test and the distance of GW250114) and were corrected. The others are real limits.
+
+### 15:26: rotating collapse, clusters, an invitation
+
+**Request**
+> 1. Go on with your suggestion
+> 2. Yes, push the corrected version
+> 3. Can this repo be repurposed for example for GPU/CPU clusters, supercomputers, etc. without changing much of the source code? And an invitation in `README.md` for institutions with capabilities to also test it, make suggestions, etc?
+
+- **README**: the corrected limits, a section on clusters (AthenaK runs on them already; genrel's own programs use one node) and an invitation to test were published.
+- **Rotating stars** (`python/genrel/rotating_star.py`): AthenaK evolves stars, but has no single rotating star to start from. The new solver finds one in a few
+  seconds. All eight models of Baiotti et al. 2005 (gr-qc/0403029, Table I) are reproduced within about 0.6%. Two faults on the way: the iteration diverged until the
+  potentials were rescaled with the star's size, and flat stars diverged until the flattening was raised in steps.
+- **Grid**: the first two grids did not fit into 16 GB. Mirror symmetry at the equator halves the memory.
+- **Sign error in the starting data**: at two resolutions the error in the momentum constraint inside the star stayed the same, 1.5 to 4% of its source.
+  The same equation held to better than 1 part in 1,000 in the Python solution, so the fault was in the import: one field changes sign across the equator, and the cells below the
+  mirror plane had the wrong sign. The first run was stopped after a minute. With the fix the error at 0.5 to 4 solar masses from the centre is more than 1,000 times smaller.
+- **Horizon finder** (`extern/athenak/fastflow-mirror.patch`): AthenaK's finder did not know about mirror symmetry. It also interpolated derivatives of the metric
+  from cells that are never filled. Test on a black hole with spin 0.5: spin 0.49999 in all cases, the mirrored grid agrees with the full one in every digit, and the unpatched
+  finder gives a mean radius 8% too small and a mass 0.2% too large.
+
+### 16:21 to 19:29: the rotating collapse
+
+- The fast star (D4) fell in completely, but no horizon was reported: AthenaK's search has a stop time whose default, -1, means "never". Searching in the saved states found it.
+- The replay with the search on failed too: 200 steps per search were too few (about 500 are needed). Repeated from the saved states with 1000.
+
+| | found | Baiotti et al. 2005 |
+|---|---|---|
+| fast star: horizon / spin of the hole | 0.639 ms / 0.542 | 0.649 ms / 0.54 |
+| slow star: horizon / spin of the hole | 0.549 ms / 0.207 | 0.546 ms / 0.21 |
+
+The holes keep 99.8% of the mass and 99.4 to 99.5% of the angular momentum of the stars. With cells twice as large the spin of the hole drifts from 0.54 to 0.59, so that grid is
+too coarse. A grid twice as fine does not fit on this GPU, and the comparison with the paper is the only measure of the error of the main run.
+
+### 19:40: published
+
+**Requests**: "Yes, do all that" (push the rotating-star code, its documentation and the new limits; add the movie to the release), then "Ok, push them too" (this log).
+
+The code, documentation and this log went to the public repository, and `rotating_star_collapse.mp4` with an animated preview to the release "movies".
