@@ -11,8 +11,9 @@ import numpy as np
 from cosmo_style import *  # noqa: F403
 
 
-def read_slice(path, var):
-    """Blocks of an AthenaK slice at constant z: time and [(x0, x1, y0, y1, values[y, x])], coarse to fine."""
+def read_slice(path, *var):
+    """Blocks of an AthenaK slice at constant z (or y): time and [(x0, x1, y0, y1, values[y, x])], coarse to fine.
+    In a slice at constant y the second coordinate is z.  Several variables: values[variable, y, x]."""
     with open(path, "rb") as f:
         assert f.readline().startswith(b"Athena binary output")
         head = {}
@@ -31,7 +32,10 @@ def read_slice(path, var):
             f.read(16)
             x = np.frombuffer(f.read(6 * loc.itemsize), loc)
             d = np.frombuffer(f.read(int(np.prod(shape)) * val.itemsize), val).reshape(shape)
-            blocks.append((*x[:4], d[names.index(var), 0]))
+            flat = shape[2] == 1  # constant y
+            d = d[[names.index(v) for v in var]]
+            d = d[:, :, 0] if flat else d[:, 0]
+            blocks.append((*x[:2], *(x[4:6] if flat else x[2:4]), d[0] if len(var) == 1 else d))
     return float(head["time"]), sorted(blocks, key=lambda b: b[0] - b[1])
 
 
