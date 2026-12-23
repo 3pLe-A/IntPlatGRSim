@@ -111,6 +111,31 @@ CPU-only build passed 25 C++ and 64 Python tests. A GPU build with CLASS and the
 gravitational-wave packages passed 30 and 75. Tests for parts you did not
 install are skipped. There is no automatic testing service yet.
 
+## Clusters and supercomputers
+
+| Part | On a cluster today | Status |
+|---|---|---|
+| Orbits, images, structure formation (C++ with Kokkos) | One GPU or one node per run. Many independent runs can go to many nodes as a job array | Tested on x86 CPUs and one NVIDIA GPU |
+| The same on AMD or Intel GPUs | Choose the Kokkos backend (HIP or SYCL) when you build Kokkos. We expect few or no source changes | Not tested |
+| One orbit batch or image spread over several nodes | Not possible yet: genrel has no MPI | Needs new code, mainly to split the work and collect the output |
+| Spherical collapse | One CPU core per run; suited to job arrays | Tested on x86 |
+| Black-hole mergers in 3D | [AthenaK](https://github.com/IAS-Astrophysics/athenak) has MPI. Its authors report about 80% parallel efficiency on 65,536 GPUs ([arXiv:2409.16053](https://arxiv.org/abs/2409.16053)) | We ran our setups on one GPU only |
+| Cosmological N-body simulations | [gevolution](https://github.com/gevolution-code/gevolution-1.2) has MPI | We ran it on one machine only |
+| Gravitational-wave parameter estimation | One node per run (Bilby uses many cores, jim one GPU) | Tested on one machine |
+
+## Invitation to test
+
+This project has been tested on a single workstation. If your institution has a cluster, a supercomputer or GPUs
+that we do not have, we would be glad if you tried it. The most useful tests are:
+
+- building and running `ctest` on AMD or Intel GPUs, ARM processors, or newer NVIDIA cards;
+- the two black-hole mergers (`extern/athenak`) at two or three higher resolutions. We have only one resolution each, so
+  their numerical error is unknown;
+- comparing any result with your own code, above all where [STRESS_REPORT.md](STRESS_REPORT.md) lists a doubt.
+
+Please report results, errors and suggestions as an [issue](https://github.com/3pLe-A/IntPlatGRSim/issues), with your hardware,
+compiler, Kokkos version and the full output. Reports that something fails are as welcome as successes, and so are pull requests.
+
 ## Documentation
 
 - [docs/INSTALL.md](docs/INSTALL.md): installation, settings, known problems
