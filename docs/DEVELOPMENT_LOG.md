@@ -375,3 +375,23 @@ mass is therefore 0.875 to 0.880, against 0.879 to 0.888 from the separate progr
 - **Lost hole.** AthenaK then stopped with "couldn't find the compact object": round-off had put a hole at z = -7e-27, just below the mirror plane.
   `extern/athenak/tracker-mirror.patch` (two lines) reflects it back.
 - **Public copy**: a separate copy with all commits kept and private details removed was prepared. All 100 Python tests pass.
+
+## 23 December 2026
+
+### 14:21: the orbiting merger, finished on 22 December at 21:38
+
+270 M of time in 2 hours on an RTX 4080 SUPER, no further failures (2436 blocks created and 2604 removed as the grid followed the holes).
+
+| quantity | found | comparison |
+|---|---|---|
+| orbits until the centres are 1 M apart | 2.0, at t = 164 M | |
+| ringing of the merged hole (r = 30, from 25 M after the peak) | M omega = 0.5473 - 0.0834i | |
+| spin of the merged hole, from that ringing | 0.70 | 0.69 is the accepted value for equal holes without spin |
+| mass of the merged hole, from that ringing | 0.970 M | |
+| energy radiated (l up to 4) | 3.65% (r = 30), 3.73% (r = 20) | |
+
+The mass of the merged hole and the radiated energy add up to 1.007, so the numbers are consistent to about 1%. One resolution only.
+
+**Fault in the movie**: 77 of 541 pictures of the wave field contained square patches. AthenaK saves old wave data in blocks that it has just
+rearranged. The wave signal is not affected (it is smooth at every step). The movie script now recognises such pictures, because two equal holes must look the
+same after half a turn, and keeps showing the previous one.

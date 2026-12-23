@@ -37,7 +37,7 @@ has the full list with numbers.
 - **Numerical relativity: spherical symmetry only.** genrel evolves Einstein's equations with
   pressure, shocks and simplified radiation for spherical stars. It has no rotation or magnetic fields, and the
   computed spacetime ends where a horizon forms. Real neutrino physics is only roughly
-  imitated. In full 3D, `extern/athenak` sets up a head-on black-hole collision for the separate code
+  imitated. In full 3D, `extern/athenak` sets up a head-on black-hole collision and an orbiting merger for the separate code
   [AthenaK](https://github.com/IAS-Astrophysics/athenak). The older merger movies are reconstructions from waveform models.
 - **The symbolic solver covers a fixed set of symmetries and matter types**, not
   arbitrary input. For rotating (axisymmetric) spacetimes and scalar fields it gives the equations only.

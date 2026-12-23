@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Ringdown frequency, mode ratio and radiated energy of an AthenaK head-on run: python nr_merger_check.py RUN_DIR
-Expected: M omega = 0.3737 - 0.0890i (non-rotating hole), h22/h20 = -1.2247 (symmetry)."""
+"""Ringdown frequency, mode ratio and radiated energy of an AthenaK merger run: python nr_merger_check.py RUN_DIR
+Expected: M omega = 0.3737 - 0.0890i (non-rotating hole), h22/h20 = -1.2247 (symmetry), both for the head-on run only."""
+import glob
 import sys
 
 import numpy as np
@@ -21,5 +22,5 @@ for r in (20,30):
         for m in range(-l,l+1):
             tt,q=mode(R,r,l,m); w=tt>12; q=q[w]; tt=tt[w]; I=np.cumsum((q[1:]+q[:-1])/2*np.diff(tt)); I=I-I[-1]; E+=np.sum(abs(I)**2*np.diff(tt))/(16*np.pi)
     print('  radiated energy / M ~ %.2e'%E)
-d=np.loadtxt(R+'/headon.z4c.user.hst'); 
+d=np.loadtxt(glob.glob(R + '/*.z4c.user.hst')[0]); 
 for T in (0,1,20,50,75,100,150): i=np.argmin(abs(d[:,0]-T)); print('t %.0f H-norm2 %.2e'%(d[i,0],d[i,3]))

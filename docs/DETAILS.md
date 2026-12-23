@@ -475,3 +475,5 @@ One resolution only, no convergence test. `scripts/nr_merger_movie.py` renders i
 Two holes that orbit before they merge: `extern/athenak/orbit.athinput`. Download and build TwoPuncturesC, link its folder as
 `twopuncturesc` inside AthenaK's, apply `extern/athenak/tracker-mirror.patch`
 (`git apply`), create `waveforms` in the run folder and configure with `-DPROBLEM=z4c/two_punctures/z4c_two_puncture`. About 26 s per M of time.
+Result: two orbits, then a hole with spin 0.70 (accepted value 0.69) and mass 0.970 M, both read off its ringing; 3.7% of the mass is
+radiated. One resolution only. `scripts/nr_merger_movie.py` renders it (it holds the wave panel where AthenaK saved stale blocks).

@@ -45,6 +45,13 @@ def sample(blocks, x, y):
     return out
 
 
+def stale(p):
+    """AthenaK writes old wave data into blocks it has just rearranged.  Equal masses look the same after half a turn;
+    a picture that does not is damaged."""
+    q = np.nan_to_num(p)
+    return np.linalg.norm(q - q[::-1, ::-1]) > 0.25 * np.linalg.norm(q)
+
+
 def mode(run, radius, l, m):
     """r Psi4 mode over the full sphere.  The run integrates over z > 0 only; mirror symmetry supplies the rest."""
     re, im = (np.loadtxt(f"{run}/waveforms/rpsi4_{p}_{radius:04d}.txt") for p in ("real", "imag"))
@@ -74,7 +81,7 @@ if __name__ == "__main__":
              else "AthenaK (Z4c), equal masses released from rest 6 GM/c\u00b2 apart", fontsize=13, color=MUTED)
     txt = fig.text(X, 0.875, "", fontsize=14)
     B = fig.add_axes([X, 0.345, 0.37 * 0.9, 0.48]); B.grid(False); B.set_ylabel("y  GM/c\u00b2")
-    lim = 1.2 * np.abs(h[t > 40]).max() if t[-1] > 45 else 1e-3
+    lim = (0.6 if orbit else 1.2) * np.abs(h[t > 40]).max() if t[-1] > 45 else 1e-3
     b = B.imshow(np.zeros((2, 2)), extent=(-60, 60, -60, 60), origin="lower", cmap="RdBu_r", vmin=-lim, vmax=lim)
     B.set_title("gravitational waves: Re(r \u03a8\u2084)", loc="left")
     W = fig.add_axes([X, 0.075, 0.37, 0.155]); W.set_xlim(0, t[-1]); W.set_ylim(-1.1 * np.abs(h.real).max(), 1.1 * np.abs(h.real).max())
@@ -83,13 +90,19 @@ if __name__ == "__main__":
     trail = [A.plot([], [], color=c, lw=2)[0] for c, _ in zip((C[0], "white"), paths)]
     A.set_xlim(-6, 6); A.set_ylim(-6, 6)
 
+    skipped = []
+
     def draw(k):
         T, bl = read_slice(lap[k], "z4c_alpha")
         a.set_data(sample(bl, g1, g1))
         T2, bl = read_slice(wey[k], "weyl_rpsi4")
         assert abs(T - T2) < 1e-6
         p = sample(bl, g2, g2); p[np.hypot(*np.meshgrid(g2, g2)) < 8] = np.nan  # not a wave near the holes
-        b.set_data(p); s = t <= T; line.set_data(t[s], h.real[s])
+        if orbit and stale(p):
+            skipped.append(T)  # keep showing the previous picture
+        else:
+            b.set_data(p)
+        s = t <= T; line.set_data(t[s], h.real[s])
         for q, c in zip(trail, paths):
             u = c[:, 0] <= T; q.set_data(c[u, 1], c[u, 2])
         txt.set_text(f"t = {T:.1f} GM/c\u00b3")
@@ -103,3 +116,4 @@ if __name__ == "__main__":
                 draw(k)
                 for _ in range(2):
                     w.grab_frame()
+    print(f"{n} pictures, wave panel held in {len(skipped)}:", *skipped)
