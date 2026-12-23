@@ -46,20 +46,21 @@ Full movies: [black-hole merger](https://github.com/3pLe-A/IntPlatGRSim/releases
 Read these before you rely on a result. [STRESS_REPORT.md](STRESS_REPORT.md)
 has the full list with numbers.
 
-- **Numerical relativity: spherical symmetry only.** genrel evolves Einstein's equations with
-  pressure, shocks and simplified radiation for spherical stars. It has no rotation or magnetic fields, and the
-  computed spacetime ends where a horizon forms. Real neutrino physics is only roughly
-  imitated. In full 3D, `extern/athenak` sets up a head-on black-hole collision and an orbiting merger for the separate code
-  [AthenaK](https://github.com/IAS-Astrophysics/athenak). The older merger movies are reconstructions from waveform models.
+- **Numerical relativity: genrel's own solver is spherical.** It evolves Einstein's equations with
+  pressure, shocks and simplified radiation, without rotation or magnetic fields, and the computed spacetime ends where a
+  horizon forms. Real neutrino physics is only roughly imitated. In full 3D, the separate code
+  [AthenaK](https://github.com/IAS-Astrophysics/athenak) solves the equations with our setups in `extern/athenak`: a head-on
+  collision and an orbiting merger of equal black holes without spin, each at one resolution. A rotating collapse is not covered.
+  The gravitational-wave source movies come from waveform models; they are reconstructions, not solutions.
 - **The symbolic solver covers a fixed set of symmetries and matter types**, not
   arbitrary input. For rotating (axisymmetric) spacetimes and scalar fields it gives the equations only.
 - **Waveform models fail in places.** Do not trust any of them near mass ratio
   1/100, or IMRPhenomXPHM for spins below −0.8 (genrel warns). For strongly tilted spins prefer SEOBNRv5PHM
   or IMRPhenomTPHM: against the surrogate NRSur7dq4, IMRPhenomXPHM was off by up to 12%.
-- **Parameter estimation can be biased.** Aligned-spin templates gave a wrong
-  mass ratio for a precessing signal already at SNR 5. One of our results, the GW250114 distance with
-  IMRPhenomPv2, lies outside the published 90% interval. The calibration test held sky position, polarisation
-  and arrival time fixed.
+- **Parameter estimation depends on the waveform model.** Aligned-spin templates gave a wrong
+  mass ratio for a precessing signal already at SNR 5. The older IMRPhenomPv2 puts GW250114 at 515 Mpc, outside the published
+  90% interval; IMRPhenomXPHM gives 348 Mpc, inside it. A calibration test on 50 simulated signals with all parameters free
+  found no significant bias (p = 0.10), but 50 signals would not reveal a small one.
 - **Extreme orbits need tighter tolerances**: use `rtol = 1e-12` or smaller for spins above 0.9999.
 - **Orbits through Kerr's ring** end with status "failed". Light crossing the equator of a closed universe
   needs `stereographic = True` in the metric settings.
