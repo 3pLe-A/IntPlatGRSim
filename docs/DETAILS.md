@@ -496,7 +496,7 @@ in the centre, mirror symmetry at the equator, 9 GB of GPU memory, 32 minutes on
 | horizon first found | 0.549 ms | 0.546 ms | 0.639 ms | 0.649 ms |
 | spin of the black hole | 0.207 | 0.21 | 0.542 | 0.54 |
 | mass of the black hole / of the star | 0.998 | | 0.998 | |
-| angular momentum, hole / star | 0.994 | | 0.994 | |
+| angular momentum, hole / star | 0.995 | | 0.994 | |
 
 At twice the spacing the fast star's horizon appears at 0.670 ms, and the spin of the hole drifts from 0.54 to 0.59 with nothing falling in: too coarse. There is no run at a
-finer grid, so the error of the main run is not measured, only bounded by the comparison above. `scripts/nr_rotating_collapse_movie.py` makes the movie.
+finer grid, so the grid error of the main run is not measured; the agreement with the paper is the only check of its size. `scripts/nr_rotating_collapse_movie.py` makes the movie.
