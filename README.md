@@ -8,6 +8,16 @@ C++20 with Kokkos; Python drives it.
 
 *A Kerr black hole (a = 0.9) with a thin disk, ray-traced by `genrel_image`.*
 
+## Movies
+
+[![Two black holes orbit, merge and ring down](https://github.com/3pLe-A/genrel/releases/download/movies/black_hole_merger.gif)](https://github.com/3pLe-A/genrel/releases/tag/movies)
+
+*Two black holes orbit, merge and ring down (sped up; 3D equations solved with [AthenaK](https://github.com/IAS-Astrophysics/athenak)).*
+
+Full movies: [black-hole merger](https://github.com/3pLe-A/genrel/releases/download/movies/black_hole_merger.mp4) (36 s) and
+[stellar core collapse](https://github.com/3pLe-A/genrel/releases/download/movies/stellar_core_collapse.mp4) (15 s). The
+[release page](https://github.com/3pLe-A/genrel/releases/tag/movies) explains both.
+
 ## What it does
 
 - **Orbits**: massive particles and light around black holes, in stars and in
